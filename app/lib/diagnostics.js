@@ -5,17 +5,6 @@ const MAX_ENTRIES = 1200;
 const MAX_TEXT_LENGTH = 4000;
 const MAX_METADATA_LENGTH = 12000;
 const PUBLIC_IPV4_RE = /\b(?!(?:127|10|0|169\.254|192\.168)\.)(?!(?:172\.(?:1[6-9]|2\d|3[0-1]))\.)(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
-const MIRRORED_BREADCRUMB_EVENTS = new Set([
-    'app.diagnostics.ready',
-    'page.lifecycle',
-    'page.visibility',
-    'ui.blocked-pointer',
-    'ui.click',
-    'ui.dragstart',
-    'ui.drop',
-    'ui.keydown',
-    'ui.overlay.warning',
-]);
 const OVERLAY_SELECTORS = [
     '.modal-overlay',
     '.settings-panel-overlay',
@@ -23,12 +12,10 @@ const OVERLAY_SELECTORS = [
     '.welcome-modal-overlay',
     '.tour-portal',
     '.tour-overlay-bg',
-    '.cloud-sync-menu-backdrop',
     '.field-expand-overlay',
     '.color-picker-popover',
     '.typeset-popover',
     '.inline-ai-popover',
-    '.mobile-download-popover',
     '.category-popover-panel',
     '.settings-category-popover',
     '[data-blocking-overlay="true"]',
@@ -282,7 +269,6 @@ function getEnvironmentSnapshot() {
         platform: navigator.platform,
         viewport: { width: window.innerWidth, height: window.innerHeight, devicePixelRatio: window.devicePixelRatio },
         online: navigator.onLine,
-        electron: !!window.electronAPI?.isElectron,
         document: {
             readyState: document.readyState,
             visibilityState: document.visibilityState,
@@ -295,17 +281,6 @@ function getEnvironmentSnapshot() {
         localTime: new Date().toString(),
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     };
-}
-
-function mirrorToElectron(entry) {
-    if (typeof window === 'undefined' || !window.electronAPI?.writeDiagnosticLog) return;
-    const shouldMirror = MIRRORED_BREADCRUMB_EVENTS.has(entry.event)
-        || ['error', 'warn'].includes(entry.level)
-        || entry.event?.includes('error')
-        || entry.event?.includes('rejection')
-        || entry.event?.includes('crash');
-    if (!shouldMirror) return;
-    window.electronAPI.writeDiagnosticLog(entry).catch(() => { });
 }
 
 function addDiagnosticListener(target, type, listener, options) {
@@ -366,7 +341,6 @@ export function recordDiagnosticEvent(event, message, metadata = {}, level = 'in
     entriesCache.push(entry);
     entriesCache = entriesCache.slice(-MAX_ENTRIES);
     writeEntries(entriesCache);
-    mirrorToElectron(entry);
     return entry;
 }
 
@@ -526,17 +500,7 @@ export function initDiagnostics() {
     recordDiagnosticEvent('app.diagnostics.ready', 'Diagnostics initialized', getEnvironmentSnapshot(), 'info');
 }
 
-async function getElectronDiagnostics() {
-    if (typeof window === 'undefined' || !window.electronAPI?.getDiagnosticBundle) return null;
-    try {
-        return await window.electronAPI.getDiagnosticBundle();
-    } catch (error) {
-        return { error: serializeError(error) };
-    }
-}
-
 export async function buildDiagnosticReport(extra = {}) {
-    const electron = await getElectronDiagnostics();
     return {
         type: 'author-diagnostic-report',
         version: 1,
@@ -544,7 +508,6 @@ export async function buildDiagnosticReport(extra = {}) {
         environment: getEnvironmentSnapshot(),
         extra: safeSerialize(extra),
         logs: readEntries(),
-        electron,
     };
 }
 

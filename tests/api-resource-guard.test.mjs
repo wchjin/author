@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readFile, readdir } from 'node:fs/promises';
-import { acquireApiResources, createResourceState, requestClientId, readBoundedBody, withApiResources, desktopRequestAllowed, MiB } from '../app/lib/api-resource-guard.js';
+import { acquireApiResources, createResourceState, requestClientId, readBoundedBody, withApiResources, MiB } from '../app/lib/api-resource-guard.js';
 
 const req = (body, headers = {}, signal) => new Request('https://author.example.test/api/test', {
     method: 'POST', headers, body, signal, ...(body instanceof ReadableStream ? { duplex: 'half' } : {}),
@@ -19,13 +19,12 @@ test('forged forwarding headers cannot create new rate identities', () => {
     assert.equal(state.buckets.size, 2);
 });
 
-test('only authenticated ingress or the Vercel platform header identifies an IP', () => {
+test('only an authenticated reverse-proxy ingress identifies an IP', () => {
     const token = 'test-proxy-'.repeat(4);
     const request = req('{}', { 'x-author-proxy-token': token, 'x-author-client-ip': '2001:db8:0:0::1', 'x-real-ip': '1.2.3.4' });
     assert.equal(requestClientId(request, { AUTHOR_PROXY_TOKEN: token }), '[2001:db8::1]');
     assert.equal(requestClientId(request, { AUTHOR_PROXY_TOKEN: 'wrong' }), 'shared-unverified');
-    assert.equal(requestClientId(req('{}', { 'x-vercel-forwarded-for': '203.0.113.2' }), { VERCEL: '1' }), '203.0.113.2');
-    assert.equal(requestClientId(req('{}', { 'x-vercel-forwarded-for': '203.0.113.2' }), {}), 'shared-unverified');
+    assert.equal(requestClientId(req('{}', { 'x-forwarded-for': '203.0.113.2' }), {}), 'shared-unverified');
 });
 
 test('live rate buckets never exceed the cardinality limit or evict an active identity', () => {
@@ -74,7 +73,7 @@ test('body limits accept the exact threshold and count multi-byte UTF-8 correctl
 
 test('empty and pre-aborted requests are validated before entering the handler', async () => {
     const state = createResourceState();
-    const handler = withApiResources('/api/app-version', () => { throw new Error('Must not reach handler'); }, { state, env: {} });
+    const handler = withApiResources('/api/ai', () => { throw new Error('Must not reach handler'); }, { state, env: {} });
     const controller = new AbortController();
     controller.abort();
     assert.equal((await handler(new Request('https://example.test', { signal: controller.signal }))).status, 499);
@@ -114,14 +113,6 @@ test('streaming admission remains held until cancellation and forwards abort aft
     controller.abort();
     await response.body.cancel(); await delay(0);
     assert.equal(signal.aborted, true); assert.equal(cancelled, true); assert.equal(state.active, 0);
-});
-
-test('desktop capability remains required at API handlers while handshake is reachable', async () => {
-    const state = createResourceState(), env = { AUTHOR_DESKTOP_CAPABILITY: 'synthetic-capability' };
-    assert.equal(desktopRequestAllowed(req('{}'), env), false);
-    assert.throws(() => acquireApiResources(req('{}'), '/api/app-version', { state, env }), { status: 401 });
-    acquireApiResources(new Request('https://example.test'), '/api/desktop-handshake', { state, env }).release();
-    acquireApiResources(req('{}', { cookie: 'author-desktop-capability=synthetic-capability' }), '/api/ai', { state, env }).release();
 });
 
 test('every API method is covered when API routes bypass Next Proxy body cloning', async () => {

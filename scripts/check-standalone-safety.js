@@ -3,11 +3,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-if (process.env.VERCEL === '1') {
-  console.log('Standalone safety check skipped: Vercel uses its native Next.js build output.');
-  process.exit(0);
-}
-
 const standaloneRoot = path.resolve('.next', 'standalone');
 
 if (!fs.existsSync(standaloneRoot)) {
@@ -17,15 +12,9 @@ if (!fs.existsSync(standaloneRoot)) {
 
 const forbiddenRootNames = new Set([
   '.git',
-  '.agent',
-  '.codex',
-  '.gemini',
   '.tmp',
   'data',
-  'docs',
   'logs',
-  'mobile',
-  'mobile_ios',
   'output',
 ]);
 
@@ -81,3 +70,15 @@ if (violations.length > 0) {
 }
 
 console.log('Standalone safety check passed.');
+
+// output: "standalone" 的 server.js 不会自动带上静态资源；在安全检查通过后
+// 将本地启动所需的 public 与 .next/static 复制进独立运行目录。
+const staticSource = path.resolve('.next', 'static');
+const publicSource = path.resolve('public');
+if (!fs.existsSync(staticSource) || !fs.existsSync(publicSource)) {
+  console.error('Standalone preparation failed: build static assets or public directory is missing.');
+  process.exit(1);
+}
+fs.cpSync(staticSource, path.join(standaloneRoot, '.next', 'static'), { recursive: true, force: true });
+fs.cpSync(publicSource, path.join(standaloneRoot, 'public'), { recursive: true, force: true });
+console.log('Standalone runtime assets prepared.');

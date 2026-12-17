@@ -65,10 +65,6 @@ async function fixture(t) {
         export const createStore = () => (mode, callback) => env.store(mode, callback);
         export const promisifyRequest = request => env.promisifyRequest(request);
         export const apiPath = path => path;
-        export const IS_OFFICIAL_WEB = false;
-        export const getCustomAuthContext = () => null;
-        export const assertCustomAuthContext = () => {};
-        export const isCustomServerConfigured = () => false;
         export const portableSyncEnqueue = () => {};
         // fixture ${id}
     `)}`;

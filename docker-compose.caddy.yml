@@ -1,18 +1,8 @@
-# ============================================
-#  Author App — Docker Compose（含反向代理）
-# ============================================
-#
-#  带域名访问（自动 HTTPS）:
-#    1. 将 author.example.com 替换为你的域名
-#    2. 确保域名已解析到服务器 IP
-#    3. docker compose -f docker-compose.caddy.yml up -d
-#    4. 浏览器访问 https://你的域名
-#
-# ============================================
-
+# 自用网页版 + Caddy 反向代理（自动 HTTPS）
+# 使用前把 Caddyfile 中的 author.example.com 换成自己的域名。
 services:
   author-app:
-    image: yuanshijiloong/author:latest
+    build: .
     container_name: author-studio
     expose:
       - "3000"
@@ -25,6 +15,8 @@ services:
       - NODE_ENV=production
       - HOSTNAME=0.0.0.0
       - AUTHOR_PROXY_TOKEN=${AUTHOR_PROXY_TOKEN:-}
+    volumes:
+      - ./data:/app/data
     restart: unless-stopped
 
   caddy:

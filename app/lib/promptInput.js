@@ -1,6 +1,5 @@
 /**
- * 自定义输入弹窗 — 替代 window.prompt()
- * Electron 不支持 window.prompt()，所以使用 DOM 弹窗实现。
+ * 自定义输入弹窗 — 统一的自定义 DOM 输入体验，替代原生 window.prompt()。
  * 用法：const value = await promptInput('请输入名称：', '默认值');
  *       if (value === null) return; // 用户取消
  */

@@ -4,15 +4,13 @@
 // 统一的存储接口：
 //   1. 浏览器 IndexedDB/localStorage（本地，未确认的修改始终优先）
 //   2. 服务端文件系统 /api/storage（Docker/自建部署模式）
-//   3. Author Cloud（云同步模式，5分钟去抖）
+//   3. 可选的外部同步（WebDAV / 局域网，见 portable-sync.js）
 // 多用户隔离：首次访问自动生成 userId 并存入 cookie
 
 import { get, set, del, createStore, promisifyRequest } from 'idb-keyval';
 import { isSyncableKey } from './sync-key-policy';
 import { apiPath } from './api-base';
-import { IS_OFFICIAL_WEB } from './deployment-target';
 import { trackLocalSave } from './local-save-status';
-import { getCustomAuthContext, assertCustomAuthContext } from './custom-auth';
 
 // ==================== 用户ID管理 ====================
 
@@ -34,8 +32,7 @@ function ensureUserId() {
 
 // ==================== 服务端存储 ====================
 
-// 官网使用带认证的 Author Cloud，不探测仅供可信自托管使用的文件接口。
-let _serverAvailable = IS_OFFICIAL_WEB ? false : null; // null = 未检测, true/false = 检测结果
+let _serverAvailable = null; // null = 未检测, true/false = 检测结果
 let _serverCheck = null;
 
 async function checkServerAvailable() {
@@ -43,7 +40,7 @@ async function checkServerAvailable() {
     if (_serverCheck) return _serverCheck;
     _serverCheck = (async () => {
         try {
-            // 先尝试写入 __ping 以检测是否为只读环境（如 Vercel）。暂时故障留待下次重试。
+            // 先尝试写入 __ping 以检测服务端文件存储是否可用。暂时故障留待下次重试。
             const res = await fetch(apiPath('/api/storage'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -117,31 +114,6 @@ async function serverDel(key, options = {}) {
     if (body?.ok !== true) throw new Error('Server deletion was not acknowledged');
 }
 
-// ==================== Author Cloud 同步 ====================
-
-let _customSync = null;
-let _customAuthModule = null;
-
-// 懒加载自建服务器同步模块（仅当配置了服务器地址时）
-async function ensureCustomSync() {
-    if (_customSync) return _customSync;
-    try {
-        _customAuthModule ||= await import('./custom-auth');
-        if (!_customAuthModule.isCustomServerConfigured()) {
-            return null;
-        }
-        _customSync = await import('./custom-server-sync');
-        _customSync.bindLocalIO(persistGet, persistSet); // 注入本地读写，避免循环依赖
-        return _customSync;
-    } catch {
-        return null;
-    }
-}
-
-function isCustomSignedIn() {
-    return _customAuthModule?.isCustomSignedIn?.() || false;
-}
-
 function enqueuePortableSync(key, value, options = {}) {
     if (!isSyncableKey(key)) return;
     import('./portable-sync')
@@ -206,7 +178,7 @@ export async function persistGet(key, options = {}) {
 }
 
 /**
- * 写入数据（本地实时 + Author Cloud 去抖同步）
+ * 写入数据（本地实时，可选同步到 WebDAV）
  * @param {string} key - 存储键名
  * @param {any} value - 要存储的值
  */
@@ -233,13 +205,8 @@ export async function persistSet(key, value, options = {}) {
         else serverWrite.catch(warnFileWrite);
     }
 
-    // 3. 云同步（去抖队列，5分钟批量写入）。
+    // 3. 可选的外部同步（去抖队列）。
     if (isSyncableKey(key)) {
-        const custom = await ensureCustomSync();
-        options.assertCurrent?.();
-        if (custom && isCustomSignedIn()) {
-            custom.customEnqueue(key);
-        }
         enqueuePortableSync(key, value, options);
     }
 }
@@ -262,13 +229,8 @@ export async function persistDel(key, options = {}) {
         else serverWrite.catch(warnFileWrite);
     }
 
-    // 云端删除
+    // 可选的外部同步删除
     if (isSyncableKey(key)) {
-        const custom = await ensureCustomSync();
-        options.assertCurrent?.();
-        if (custom && isCustomSignedIn()) {
-            custom.customDel(key);
-        }
         enqueuePortableSync(key, null, { ...options, deleted: true });
     }
 }
@@ -328,7 +290,7 @@ function browserTransaction(callback, options = {}) {
 }
 
 function usesFileStorage(key) {
-    return !IS_OFFICIAL_WEB && isSyncableKey(key);
+    return isSyncableKey(key);
 }
 
 function fileStorageOptions(options) {
@@ -479,7 +441,7 @@ export function persistGetSync(key) {
 }
 
 /**
- * 初始化：确保 userId 存在，触发服务端检测并初始化 Author Cloud。
+ * 初始化：确保本地用户标识存在，检测可选的文件存储并恢复 WebDAV 队列。
  * 应在应用启动时调用一次
  */
 export async function initPersistence() {
@@ -487,113 +449,6 @@ export async function initPersistence() {
     ensureUserId();
     await checkServerAvailable();
 
-    // 初始化 Author Cloud Auth（如果配置了服务器地址）
-    const custom = await ensureCustomSync();
-    if (custom && _customAuthModule) {
-        _customAuthModule.initCustomAuth();
-        custom.setupCustomBeforeUnloadSync();
-    }
-
     // WebDAV：接着推上次页面被关掉或回收前没推完的（未启用 WebDAV 时直接返回）
     import('./portable-sync').then(sync => sync.resumePortableSync()).catch(() => {});
-}
-
-/**
- * 登录后调用：从 Author Cloud 拉取数据合并到本地
- * @returns {Promise<number>} 合并的条数
- */
-export async function syncFromCloud({ authContext = getCustomAuthContext() } = {}) {
-    if (!authContext) return 0;
-    const custom = await ensureCustomSync();
-    assertCustomAuthContext(authContext);
-    if (custom) {
-        const result = await custom.pullFromCloud();
-        assertCustomAuthContext(authContext);
-        return result;
-    }
-    return 0;
-}
-
-// 手动“从云端同步”：强制用云端覆盖本地（恢复误删、拉回全量）。
-export async function forcePullFromCloud({ authContext = getCustomAuthContext() } = {}) {
-    if (!authContext) return 0;
-    const custom = await ensureCustomSync();
-    assertCustomAuthContext(authContext);
-    if (custom) {
-        const result = await custom.forcePullFromCloud();
-        assertCustomAuthContext(authContext);
-        return result;
-    }
-    return 0;
-}
-
-async function collectSyncableKeysForCloudPush(authContext) {
-    assertCustomAuthContext(authContext);
-    const keys = new Set(['author-works-index']);
-    const works = await persistGet('author-works-index', { signal: authContext.signal, assertCurrent: () => assertCustomAuthContext(authContext) });
-    assertCustomAuthContext(authContext);
-    const workIds = new Set(['work-default']);
-
-    if (Array.isArray(works)) {
-        for (const work of works) {
-            if (work?.id) workIds.add(work.id);
-        }
-    }
-
-    if (typeof window !== 'undefined') {
-        const activeWorkId = localStorage.getItem('author-active-work');
-        if (activeWorkId) workIds.add(activeWorkId);
-    }
-
-    for (const workId of workIds) {
-        keys.add(`author-chapters-${workId}`);
-        keys.add(`author-chapter-memory-groups-${workId}`);
-        keys.add(`author-settings-nodes-${workId}`);
-    }
-
-    return Array.from(keys).filter(isSyncableKey);
-}
-
-/**
- * 将本机当前作品图谱全量同步到 Author Cloud。
- * 这比 flush pending 更适合登录后补传已有本地稿件。
- */
-export async function syncToCloud({ authContext = getCustomAuthContext() } = {}) {
-    if (!authContext) return 0;
-    const custom = await ensureCustomSync();
-    assertCustomAuthContext(authContext);
-    if (custom) {
-        const keys = await collectSyncableKeysForCloudPush(authContext);
-        assertCustomAuthContext(authContext);
-        const result = await custom.pushAllToCloud(keys);
-        assertCustomAuthContext(authContext);
-        return result;
-    }
-    return 0;
-}
-
-/**
- * 退出登录前调用：同步剩余数据 + 停止同步
- */
-export async function stopCloudSync({ authContext = getCustomAuthContext() } = {}) {
-    if (!authContext) return;
-    // 先补传剩余，再停止同步。各账号的待上传记录和游标分别保留。
-    const custom = await ensureCustomSync();
-    assertCustomAuthContext(authContext);
-    if (custom) {
-        // 退出前的补传是“尽力而为”：服务器地址缺失 / 网络断 / 服务器挂都可能失败，
-        // 但不能因此中断停止同步和登出。
-        try {
-            const keys = await collectSyncableKeysForCloudPush(authContext);
-            assertCustomAuthContext(authContext);
-            await custom.pushAllToCloud(keys);
-        } catch (err) {
-            assertCustomAuthContext(authContext);
-            console.warn('[stopCloudSync] 退出前补传失败，继续退出流程:', err?.message || err);
-        }
-        assertCustomAuthContext(authContext);
-        custom.stopCustomSync();
-        return;
-    }
-
 }

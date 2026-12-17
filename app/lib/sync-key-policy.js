@@ -1,9 +1,9 @@
 'use client';
 
-// Privacy-first cloud sync policy.
+// 自用网页版的可同步键白名单（WebDAV / 可选服务端文件存储）。
 //
-// New Author keys do not sync by default. Only the work graph that must move
-// between devices is allowlisted: work index, chapters, and settings nodes.
+// 只有跨设备需要迁移的作品数据才允许同步：作品索引、章节和设定节点。
+// API Key、聊天记录、快照、偏好设置等始终只留在当前浏览器。
 
 const SYNCABLE_EXACT_KEYS = new Set([
     'author-works-index',
@@ -16,7 +16,6 @@ const SYNCABLE_PREFIXES = [
 ];
 
 const LOCAL_ONLY_EXACT_KEYS = new Set([
-    'author-account-history',
     'author-active-work',
     'author-ai-prompt-templates-v1',
     'author-ai-sessions',
@@ -41,7 +40,6 @@ const LOCAL_ONLY_EXACT_KEYS = new Set([
     'author-token-stats',
     'author-tts-local-config-v1',
     'author-tts-rate',
-    'author-update-dismissed',
     'author-visual',
     'author-writing-daily-goals',
 ]);

@@ -9,13 +9,11 @@ import { exportProject, importProject, importWork, exportWorkAsTxt, exportWorkAs
 import { WRITING_MODES, getAllWorks, getProjectSettings, getSettingsNodes, addWork, saveSettingsNodes, setActiveWorkId as setActiveWorkIdSetting, getActiveWorkId, isBuiltInFolderLabel, getBuiltInWorkName } from '../lib/settings';
 import { detectConflicts, mergeChapters } from '../lib/chapter-number';
 import { estimateTokens } from '../lib/context-engine';
-import { Settings, Moon, Sun, History, Save, FolderOpen, FileDown, BookOpen, HelpCircle, Github, PanelLeftClose, ListOrdered, Library, Plus, FileText, FileType, BookMarked, FileOutput, Printer, Book, X, MoreHorizontal, ChevronUp, KeyRound, SlidersHorizontal, Eye, Smartphone, Clapperboard, Cloud, CloudOff, RefreshCw, CloudUpload, CloudDownload, Sparkles, Brain, Search, CheckCircle2, GitMerge, Layers3 } from 'lucide-react';
+import { Settings, Moon, Sun, History, Save, FolderOpen, FileDown, BookOpen, HelpCircle, PanelLeftClose, ListOrdered, Library, Plus, FileText, FileType, BookMarked, FileOutput, Printer, Book, X, MoreHorizontal, ChevronUp, KeyRound, SlidersHorizontal, Eye, Clapperboard, Cloud, RefreshCw, Sparkles, Brain, Search, CheckCircle2, GitMerge, Layers3 } from 'lucide-react';
 import Tooltip from './ui/Tooltip';
 import IconButton from './ui/IconButton';
 import SettingsCategoryPanel, { getCategoryIcon, getCategoryColor, getCategoryLabel, getIconByName } from './SettingsCategoryPanel';
 import SettingsCategoryPopover, { getPinnedCategories, savePinnedCategories } from './SettingsCategoryPopover';
-import SyncConfirmModal from './SyncConfirmModal';
-import ExitSyncModal from './ExitSyncModal';
 import { buildChapterSynopsisText, getChapterSynopsis, hasChapterSynopsis, normalizeChapterSynopsis, parseGeneratedSynopsis, stripChapterHtml } from '../lib/chapter-synopsis';
 import { buildChapterMemoryGroupText, buildChapterSourceText, getChapterMemoryGroups, hasChapterMemoryGroup, normalizeChapterMemoryGroup, saveChapterMemoryGroups } from '../lib/chapter-memory-groups';
 import { resolveAiEndpoint } from '../lib/ai-provider-compat';
@@ -28,7 +26,7 @@ import { prepareChapterForAi, prepareChaptersForAi } from '../lib/ai-reference-c
 import { copyTextToClipboard } from '../lib/clipboard';
 
 /** 更多操作下拉菜单（Portal 渲染到 body，彻底避免 overflow 裁剪） */
-function MoreMenuPortal({ anchorRef, t, setShowSettings, setShowMoreMenu, onOpenHelp, setShowGitPopup }) {
+function MoreMenuPortal({ anchorRef, t, setShowSettings, setShowMoreMenu, onOpenHelp }) {
     const menuRef = useRef(null);
     const [mounted, setMounted] = useState(false);
     useEffect(() => { setMounted(true); }, []);
@@ -68,117 +66,6 @@ function MoreMenuPortal({ anchorRef, t, setShowSettings, setShowMoreMenu, onOpen
                 <button className="dropdown-item" style={{ display: 'flex', alignItems: 'center', gap: 8 }} onClick={() => { onOpenHelp?.(); setShowMoreMenu(false); }}>
                     <HelpCircle size={14} style={{ flexShrink: 0 }} /> <span>{t('sidebar.menuHelp') || '帮助'}</span>
                 </button>
-                <button id="tour-github" className="dropdown-item" style={{ display: 'flex', alignItems: 'center', gap: 8 }} onClick={() => { setShowGitPopup(true); setShowMoreMenu(false); }}>
-                    <Github size={14} style={{ flexShrink: 0 }} /> <span>{t('sidebar.menuCommunity') || '社区'}</span>
-                </button>
-            </div>
-        </>,
-        document.body
-    );
-}
-
-/** 云同步下拉菜单（Portal 渲染到 body，根据实际高度动态调整避免被容器裁剪或超出屏幕） */
-function SyncMenuPortal({ anchorRef, t, text, showToast, cloudinarySyncStatus, setShowSyncMenu, setShowSyncConfirmModal }) {
-    const menuRef = useRef(null);
-    const [mounted, setMounted] = useState(false);
-    useEffect(() => { setMounted(true); }, []);
-
-    useLayoutEffect(() => {
-        const anchor = anchorRef?.current;
-        const menu = menuRef.current;
-        if (!anchor || !menu) return;
-        const rect = anchor.getBoundingClientRect();
-        const menuH = menu.offsetHeight;
-        const vh = window.innerHeight;
-        let top = rect.bottom - menuH; // 默认与按钮底部对齐
-        if (top + menuH > vh - 4) top = vh - menuH - 4; // 如果超出底部，则上移
-        if (top < 4) top = 4; // 如果超顶部，则至少保留 4px
-        menu.style.left = (rect.right + 8) + 'px';
-        menu.style.top = top + 'px';
-    });
-
-    if (!mounted) return null;
-
-    return createPortal(
-        <>
-            <div style={{ position: 'fixed', inset: 0, zIndex: 9990 }} onClick={() => setShowSyncMenu(false)} />
-            <div ref={menuRef} style={{
-                position: 'fixed', minWidth: 220, zIndex: 9991,
-                background: 'var(--bg-card)', border: '1px solid var(--border-light)',
-                borderRadius: 'var(--radius-md)', boxShadow: 'var(--shadow-lg)', padding: 4,
-            }}>
-                <div style={{ padding: '8px 12px', fontSize: 13, fontWeight: 500, color: 'var(--text-color)', borderBottom: '1px solid var(--border-light)', marginBottom: 4 }}>
-                    {text('云同步状态', 'Cloud Sync Status', 'Статус облачной синхронизации')}
-                </div>
-                <div style={{ padding: '4px 12px', fontSize: 12, color: 'var(--text-muted)', marginBottom: 8 }}>
-                    {cloudinarySyncStatus?.syncing ? text('正在同步中...', 'Syncing...', 'Синхронизация...')
-                    : cloudinarySyncStatus?.pending > 0 ? text(`有 ${cloudinarySyncStatus.pending} 项更改等待同步`, `${cloudinarySyncStatus.pending} changes waiting to sync`, `Ожидают синхронизации: ${cloudinarySyncStatus.pending}`)
-                    : text('更改已同步至云端', 'Changes are synced to the cloud', 'Изменения синхронизированы с облаком')}
-                </div>
-                {cloudinarySyncStatus?.pending > 0 && (
-                    <div style={{ padding: '0 8px', marginBottom: 8 }}>
-                        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>{text('待同步队列：', 'Pending queue:', 'Очередь ожидания:')}</div>
-                        <div style={{
-                            maxHeight: 120, overflowY: 'auto', 
-                            background: 'var(--bg-base)', borderRadius: 4, 
-                            padding: '6px', fontSize: 11, color: 'var(--text-secondary)',
-                            fontFamily: 'monospace', wordBreak: 'break-all',
-                            border: '1px solid var(--border-light)'
-                        }}>
-                            {cloudinarySyncStatus.keys.map(k => {
-                                let label = k;
-                                if (k === 'author-project-settings') label = text('全局设置', 'Global Settings', 'Глобальные настройки');
-                                else if (k === 'author-works-index') label = text('作品库目录', 'Works Index', 'Индекс произведений');
-                                else if (k === 'author-recent-works') label = text('近期使用记录', 'Recent Works', 'Недавние произведения');
-                                else if (k.startsWith('author-settings-nodes-')) label = text('作品设定', 'Work Settings', 'Настройки произведения') + ' (' + k.replace('author-settings-nodes-', '') + ')';
-                                else if (k.startsWith('author-chapters-')) label = text('全书章节内容', 'Book Chapters', 'Главы книги') + ' (' + k.replace('author-chapters-', '') + ')';
-                                return <div key={k} style={{ padding: '2px 0' }}>• {label}</div>;
-                            })}
-                        </div>
-                    </div>
-                )}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '0 4px', marginTop: 4 }}>
-                    <button 
-                        className="btn btn-secondary" 
-                        style={{ width: '100%', justifyContent: 'center', fontSize: 12, padding: '6px 0' }}
-                        onClick={async () => {
-                            setShowSyncMenu(false);
-                            try {
-                                await useAppStore.getState().flushPendingLocalSave();
-                                const { syncToCloud } = await import('../lib/persistence');
-                                await syncToCloud();
-                                // 手机上侧栏只有图标、看不到状态文字，没有这句提示就像点了没反应
-                                showToast(text('已同步到云端', 'Synced to the cloud', 'Синхронизировано с облаком'), 'success');
-                            } catch (err) {
-                                showToast(text(`同步失败: ${err.message}`, `Sync failed: ${err.message}`, `Синхронизация не удалась: ${err.message}`), 'error');
-                            }
-                        }}
-                        disabled={cloudinarySyncStatus?.syncing}
-                    >
-                        {cloudinarySyncStatus?.syncing ? (
-                            <RefreshCw size={14} className="spin" style={{ marginRight: 6 }} />
-                        ) : (
-                            <CloudUpload size={14} style={{ marginRight: 6 }} />
-                        )}
-                        {text('同步到云端', 'Sync to Cloud', 'Синхронизировать в облако')}
-                    </button>
-
-                    <button 
-                        className="btn" 
-                        style={{ width: '100%', justifyContent: 'center', fontSize: 12, padding: '6px 0', background: 'transparent', border: '1px solid var(--border-light)', color: '#ef4444' }}
-                        onClick={() => {
-                            setShowSyncMenu(false);
-                            setShowSyncConfirmModal(true);
-                        }}
-                        disabled={cloudinarySyncStatus?.syncing}
-                    >
-                        <CloudDownload size={14} style={{ marginRight: 6 }} />
-                        {text('从云端同步', 'Sync from Cloud', 'Синхронизировать из облака')}
-                    </button>
-                </div>
-                <div style={{ padding: '8px 12px 4px', fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                    {t('cloudSync.chatLocalOnly')}
-                </div>
             </div>
         </>,
         document.body
@@ -1600,12 +1487,8 @@ export default function Sidebar({ onOpenHelp, onToggle, editorRef, pushMode, cha
     const navExportRef = useRef(null);
     const [importModal, setImportModal] = useState(null);
     const [conflictModal, setConflictModal] = useState(null);
-    const [showGitPopup, setShowGitPopup] = useState(false);
     const [showMoreMenu, setShowMoreMenu] = useState(false); // "更多操作" 下拉菜单
-    const [showSyncMenu, setShowSyncMenu] = useState(false); // 云同步下拉菜单
-    const [showSyncConfirmModal, setShowSyncConfirmModal] = useState(false); // 从云端同步确认弹窗
     const moreMenuAnchorRef = useRef(null);
-    const syncMenuAnchorRef = useRef(null);
     const [activeNavTab, setActiveNavTab] = useState('chapters'); // 'chapters' | 'character' | 'location' | 'world' | 'object' | 'plot' | 'rules'
     const [showCategoryPopover, setShowCategoryPopover] = useState(false);
     const categoryPopoverAnchorRef = useRef(null);
@@ -1672,26 +1555,6 @@ export default function Sidebar({ onOpenHelp, onToggle, editorRef, pushMode, cha
     useEffect(() => {
         reloadMemoryGroups();
     }, [reloadMemoryGroups]);
-
-    // ---- Author Cloud 同步状态（侧栏图标指示） ----
-    const [customCloudUser, setCustomCloudUser] = useState(null);
-    const cloudAuthUser = customCloudUser;
-    const [cloudSyncStatus, setCloudSyncStatus] = useState(null);
-    useEffect(() => {
-        let unmounted = false;
-        (async () => {
-            try {
-                const { onCustomAuthChange, getCustomUserProfile, initCustomAuth, isCustomServerConfigured } = await import('../lib/custom-auth');
-                if (isCustomServerConfigured() && !unmounted) {
-                    initCustomAuth();
-                    onCustomAuthChange(() => { if (!unmounted) setCustomCloudUser(getCustomUserProfile()); });
-                    const { onCustomSyncStatusChange } = await import('../lib/custom-server-sync');
-                    onCustomSyncStatusChange(status => { if (!unmounted) setCloudSyncStatus(status); });
-                }
-            } catch { /* 自建未配置 */ }
-        })();
-        return () => { unmounted = true; };
-    }, []);
 
     // 加载分类自定义图标（当 settingsVersion 变化时刷新）
     useEffect(() => {
@@ -2811,50 +2674,24 @@ export default function Sidebar({ onOpenHelp, onToggle, editorRef, pushMode, cha
                             )}
                         </div>
                         
-                        {/* 云同步快捷入口 */}
-                        <div ref={syncMenuAnchorRef} style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
+                        {/* 同步与备份：仅保留网页端可用的 WebDAV 与局域网方式 */}
+                        <div style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
                             <IconButton
                                 id="tour-sidebar-sync"
-                                icon={!cloudAuthUser ? <CloudOff size={18} />
-                                    : cloudSyncStatus?.syncing ? <RefreshCw size={18} className="spin" />
-                                    : <Cloud size={18} />}
-                                label={cloudAuthUser
-                                    ? (cloudSyncStatus?.syncing ? text('同步中...', 'Syncing...', 'Синхронизация...')
-                                        : cloudSyncStatus?.pending > 0 ? text(`${cloudSyncStatus.pending} 项待同步`, `${cloudSyncStatus.pending} pending`, `Ожидает: ${cloudSyncStatus.pending}`)
-                                        : cloudSyncStatus?.idle ? text('自动同步已暂停', 'Auto sync paused', 'Автосинхронизация приостановлена')
-                                        : cloudSyncStatus?.lastSync ? text(`已同步 · ${new Date(cloudSyncStatus.lastSync).toLocaleTimeString()}`, `Synced · ${new Date(cloudSyncStatus.lastSync).toLocaleTimeString()}`, `Синхронизировано · ${new Date(cloudSyncStatus.lastSync).toLocaleTimeString()}`)
-                                        : text('云同步', 'Cloud Sync', 'Облачная синхронизация'))
-                                    : text('同步方式与设置', 'Sync Method and Settings', 'Способ синхронизации и настройки')}
+                                icon={<Cloud size={18} />}
+                                label={text('同步与备份：WebDAV / 局域网', 'Sync & Backup: WebDAV / LAN', 'Синхронизация и резервное копирование: WebDAV / LAN')}
                                 text={sidebarOpen ? text('同步', 'Sync', 'Синхр.') : undefined}
                                 tooltipSide="right"
-                                onClick={async () => {
-                                    if (!cloudAuthUser) {
-                                        useAppStore.getState().setShowSettings(true, 'preferences');
-                                        return;
-                                    }
-                                    // 已登录：点击展开状态面板
-                                    setShowSyncMenu(!showSyncMenu);
-                                }}
-                                className={`nav-item${cloudAuthUser ? ' nav-cloud-active' : ''}`}
+                                onClick={() => useAppStore.getState().setShowSyncMethodModal(true)}
+                                className="nav-item"
                             />
-                            {showSyncMenu && (
-                                <SyncMenuPortal 
-                                    anchorRef={syncMenuAnchorRef} 
-                                    t={t}
-                                    text={text}
-                                    showToast={showToast}
-                                    cloudinarySyncStatus={cloudSyncStatus} 
-                                    setShowSyncMenu={setShowSyncMenu} 
-                                    setShowSyncConfirmModal={setShowSyncConfirmModal} 
-                                />
-                            )}
                         </div>
                         
-                        {/* 更多操作下拉（仅保留帮助和社区） */}
+                        {/* 更多操作下拉（设置、帮助） */}
                         <div ref={moreMenuAnchorRef} style={{ width: '100%', display: 'flex', justifyContent: 'center' }}>
                             <IconButton id="tour-settings" icon={<Settings size={18} />} label={showMoreMenu ? '' : (t('sidebar.moreActions') || '更多操作')} text={sidebarOpen ? (t('sidebar.navMore') || '更多') : undefined} tooltipSide="right" onClick={() => setShowMoreMenu(!showMoreMenu)} className="nav-item" />
                             {showMoreMenu && (
-                                <MoreMenuPortal anchorRef={moreMenuAnchorRef} t={t} setShowSettings={setShowSettings} setShowMoreMenu={setShowMoreMenu} onOpenHelp={onOpenHelp} setShowGitPopup={setShowGitPopup} />
+                                <MoreMenuPortal anchorRef={moreMenuAnchorRef} t={t} setShowSettings={setShowSettings} setShowMoreMenu={setShowMoreMenu} onOpenHelp={onOpenHelp} />
                             )}
                         </div>
                     </div>
@@ -3112,40 +2949,6 @@ export default function Sidebar({ onOpenHelp, onToggle, editorRef, pushMode, cha
                 <input id="work-import-input" type="file" accept=".txt,.md,.markdown,.epub,.docx,.doc,.pdf" style={{ display: 'none' }} onChange={async (e) => { const file = e.target.files?.[0]; if (!file) return; try { const result = await importWork(file); if (!result.success) { const msg = result.message === 'noChapter' ? t('sidebar.importWorkNoChapter') : t('sidebar.importWorkFailed').replace('{error}', result.message); showToast(msg, 'error'); e.target.value = ''; return; } setImportModal({ chapters: result.chapters, totalWords: result.totalWords }); } catch (err) { showToast(t('sidebar.importWorkFailed').replace('{error}', err.message), 'error'); } e.target.value = ''; }} />
             </aside>
 
-            {/* ===== Git / 社区弹窗 ===== */}
-            {showGitPopup && (
-                <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowGitPopup(false); }}>
-                    <div className="glass-panel" onClick={e => e.stopPropagation()} style={{
-                        padding: '28px', maxWidth: 360, width: '90%', borderRadius: 'var(--radius-lg)',
-                        display: 'flex', flexDirection: 'column', gap: 16,
-                    }}>
-                        <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>{text('社区与源码', 'Community & Source', 'Сообщество и исходный код')}</h3>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            <a href="https://github.com/YuanShiJiLoong/author" target="_blank" rel="noopener noreferrer" onClick={() => setShowGitPopup(false)} style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: 'var(--text-primary)', fontSize: 14, padding: '10px 14px', borderRadius: 'var(--radius-md)', background: 'var(--bg-secondary)', transition: 'background 0.15s' }} onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-hover)'} onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-secondary)'}>
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" /></svg>
-                                <span style={{ flex: 1 }}>GitHub</span>
-                                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>→</span>
-                            </a>
-                            <a href="https://gitee.com/yuanshijilong/author" target="_blank" rel="noopener noreferrer" onClick={() => setShowGitPopup(false)} style={{ display: 'flex', alignItems: 'center', gap: 10, textDecoration: 'none', color: 'var(--text-primary)', fontSize: 14, padding: '10px 14px', borderRadius: 'var(--radius-md)', background: 'var(--bg-secondary)', transition: 'background 0.15s' }} onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-hover)'} onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-secondary)'}>
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M11.984 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.016 0zm6.09 5.333c.328 0 .593.266.592.593v1.482a.594.594 0 0 1-.593.592H9.777c-.982 0-1.778.796-1.778 1.778v5.48c0 .327.266.592.593.592h5.574c.327 0 .593-.265.593-.593v-1.482a.594.594 0 0 0-.593-.592h-3.408a.43.43 0 0 1-.43-.43v-1.455a.43.43 0 0 1 .43-.43h5.91c.329 0 .594.266.594.593v5.78a2.133 2.133 0 0 1-2.133 2.134H5.926a.593.593 0 0 1-.593-.593V9.778a4.444 4.444 0 0 1 4.444-4.444h8.297z" /></svg>
-                                <span style={{ flex: 1 }}>{text('Gitee（国内镜像）', 'Gitee (China mirror)', 'Gitee (зеркало в Китае)')}</span>
-                                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>→</span>
-                            </a>
-                            <div style={{ height: 1, background: 'var(--border-light)', margin: '4px 0' }} />
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', borderRadius: 'var(--radius-md)', background: 'var(--bg-secondary)' }}>
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12.003 2C6.477 2 2 6.477 2 12.003c0 2.39.84 4.584 2.236 6.31l-.924 3.468 3.592-.96A9.95 9.95 0 0 0 12.003 22C17.52 22 22 17.523 22 12.003S17.52 2 12.003 2zm4.97 13.205c-.234.657-1.378 1.257-1.902 1.313-.525.06-1.003.234-3.38-.703-2.86-1.13-4.68-4.07-4.82-4.26-.14-.19-1.15-1.53-1.15-2.92s.728-2.072.986-2.354c.258-.282.563-.352.75-.352s.375.004.54.01c.173.006.405-.066.633.483.234.563.797 1.947.867 2.088.07.14.117.305.023.492-.094.188-.14.305-.28.468-.14.164-.296.366-.422.492-.14.14-.286.292-.123.571.164.28.727 1.2 1.562 1.944 1.073.955 1.977 1.252 2.258 1.393.28.14.445.117.608-.07.164-.188.703-.82.89-1.102.188-.28.375-.234.633-.14.258.093 1.632.77 1.912.91.28.14.468.21.538.328.07.117.07.68-.164 1.336z" /></svg>
-                                <span style={{ flex: 1, fontSize: 14 }}>{text('QQ群：1080766359', 'QQ Group: 1080766359', 'QQ-группа: 1080766359')}</span>
-                                <button className="btn btn-ghost btn-sm" style={{ padding: '4px 8px', fontSize: 11 }} onClick={async () => { if (await copyTextToClipboard('1080766359')) showToast(text('群号已复制', 'Group ID copied', 'Номер группы скопирован'), 'success'); }}>{text('复制群号', 'Copy ID', 'Копировать ID')}</button>
-                                <a href="https://qm.qq.com/q/kSZyifQ1Ne" target="_blank" rel="noopener noreferrer" className="btn btn-primary btn-sm" style={{ padding: '4px 8px', fontSize: 11, textDecoration: 'none' }} onClick={() => setShowGitPopup(false)}>{text('直达', 'Open', 'Открыть')}</a>
-                            </div>
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'center' }}>
-                            <button className="btn btn-ghost btn-sm" onClick={() => setShowGitPopup(false)}>{text('关闭', 'Close', 'Закрыть')}</button>
-                        </div>
-                    </div>
-                </div>
-            )}
-
             {/* ===== 右键菜单 ===== */}
             {chaptersReady && contextMenu && (
                 <div className="modal-overlay" style={{ background: 'transparent' }} onClick={() => setContextMenu(null)}>
@@ -3260,34 +3063,6 @@ export default function Sidebar({ onOpenHelp, onToggle, editorRef, pushMode, cha
                         showToast(t('sidebar.exportedAll'), 'success');
                     }}
                     t={t}
-                />
-            )}
-            <ExitSyncModal />
-            {showSyncConfirmModal && (
-                <SyncConfirmModal 
-                    isOpen={showSyncConfirmModal} 
-                    onClose={() => setShowSyncConfirmModal(false)} 
-                    onConfirm={async () => {
-                        try {
-                            await useAppStore.getState().flushPendingLocalSave();
-                            const { forcePullFromCloud } = await import('../lib/persistence');
-                            const { createSnapshot } = await import('../lib/snapshots');
-
-                            await createSnapshot(text('从云端同步前的备份', 'Backup before cloud sync', 'Резервная копия перед синхронизацией из облака'), 'manual', { syncLatestToCloud: false });
-
-                            window._isAppForcePulling = true;
-                            const count = await forcePullFromCloud();
-                            window._isAppForcePulling = false;
-                            showToast(text(`成功覆盖了 ${count} 项本地数据，即将刷新以应用更改...`, `Overwrote ${count} local items. Refreshing to apply changes...`, `Перезаписано локальных элементов: ${count}. Обновление для применения изменений...`), 'success');
-                            setTimeout(() => {
-                                window.location.reload();
-                            }, 1500);
-                        } catch (err) {
-                            window._isAppForcePulling = false;
-                            window._isForcePullingBypass = false;
-                            showToast(text(`拉取失败: ${err.message}`, `Pull failed: ${err.message}`, `Загрузка не удалась: ${err.message}`), 'error');
-                        }
-                    }}
                 />
             )}
         </>

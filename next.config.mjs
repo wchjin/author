@@ -1,12 +1,10 @@
 import { readFileSync } from 'fs';
 
 const { version } = JSON.parse(readFileSync('./package.json', 'utf-8'));
-const isOfficialWebBuild = process.env.NEXT_PUBLIC_DEPLOYMENT_TARGET === 'official-web';
-const isVercelBuild = process.env.VERCEL === '1';
 const isDevelopment = process.env.NODE_ENV === 'development';
 
-const officialWebSecurityHeaders = [
-  { key: 'Strict-Transport-Security', value: 'max-age=31536000' },
+// 自用部署同样带上基础安全响应头；开发环境不启用 HSTS/CSP，避免热更新和本机调试受阻。
+const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Referrer-Policy', value: 'no-referrer' },
@@ -26,7 +24,7 @@ const officialWebSecurityHeaders = [
       "connect-src 'self' https: wss:",
       "media-src 'self' data: blob: https:",
       "worker-src 'self' blob:",
-      "frame-src 'self' https://accounts.google.com",
+      "frame-src 'self'",
       "manifest-src 'self'",
       'upgrade-insecure-requests',
     ].join('; '),
@@ -35,22 +33,19 @@ const officialWebSecurityHeaders = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Vercel uses its native Next.js build output. Standalone remains enabled
-  // for Electron, Docker, and self-hosted deployments.
-  output: isVercelBuild ? undefined : 'standalone',
+  // 网页端自托管：可用 Docker 或 `npm run build && npm start`。
+  output: 'standalone',
   poweredByHeader: false,
   devIndicators: false,
-  // Electron uses localhost, while local browser checks may use 127.0.0.1.
-  // Keep this exception development-only; it does not affect production headers.
   allowedDevOrigins: isDevelopment ? ['127.0.0.1'] : undefined,
-  // 通用子路径部署配置；仅描述路由挂载位置，不用于识别 Author 官方网站。
+  // 可选子路径部署，例如反向代理到 https://example.com/app 时设为 /app。
   basePath: process.env.NEXT_PUBLIC_BASE_PATH || undefined,
   env: {
     NEXT_PUBLIC_APP_VERSION: version,
   },
   async headers() {
-    if (!isOfficialWebBuild) return [];
-    return [{ source: '/:path*', headers: officialWebSecurityHeaders }];
+    if (isDevelopment) return [];
+    return [{ source: '/:path*', headers: securityHeaders }];
   },
   // pdf-parse / word-extractor 仅在服务端 API 路由中使用，标记为外部包避免打包解析
   serverExternalPackages: ['pdf-parse', 'word-extractor'],
@@ -59,21 +54,10 @@ const nextConfig = {
       '.git',
       '.git/**/*',
       '.env*',
-      '.agent',
-      '.agent/**/*',
-      '.codex',
-      '.codex/**/*',
-      '.gemini',
-      '.gemini/**/*',
-      '.tmp',
-      '.tmp/**/*',
-      'author-*',
-      'author-*/**/*',
       'data',
       'data/**/*',
       'logs',
       'logs/**/*',
-      // 本地非公开文件，已被 .gitignore 忽略，不能打进安装包
       'output',
       'output/**/*',
       '*.log',
@@ -82,43 +66,13 @@ const nextConfig = {
       '**/*.key',
       '*.pem',
       '**/*.pem',
-      'CLAUDE.md',
-      'mcp_config.json',
-      'mobile',
-      'mobile/**/*',
-      'mobile_ios',
-      'mobile_ios/**/*',
       'docs',
       'docs/**/*',
       '.idea/**/*',
       '.venv/**/*',
-      'build/**/*',
-      'dist/**/*',
-      'dist-*',
-      'dist-*/**/*',
-      'local-clients-v*',
-      'local-clients-v*/**/*',
-      '方案*',
-      '方案*/**/*',
-      '计划*',
-      '计划*/**/*',
-      '*草稿*',
-      '*草稿*/**/*',
-      '*draft*',
-      '*draft*/**/*'
     ],
   },
   outputFileTracingIncludes: {
-    '*': [
-      'node_modules/next/dist/**/*',
-      // Vercel's Next.js launcher loads these helpers before route code runs.
-      ...(isVercelBuild ? [
-        'node_modules/@swc/helpers/**/*',
-        'node_modules/tslib/**/*',
-        'node_modules/react/**/*',
-        'node_modules/@next/env/**/*',
-      ] : []),
-    ],
     '/api/parse-file': [
       './app/lib/file-parser-child.cjs',
       './node_modules/pdf-parse/**/*',
@@ -132,8 +86,7 @@ const nextConfig = {
       './node_modules/buffer-crc32/**/*',
     ],
   },
-  // API routes bypass Proxy body cloning and enforce their own streaming byte
-  // limits. Server Actions are a separate entry point, not the upload limit.
+  // API routes enforce their own streaming byte limits in the route wrapper.
   experimental: {
     proxyClientMaxBodySize: '1mb',
     serverActions: {

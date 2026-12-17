@@ -3,17 +3,10 @@ import test from 'node:test';
 
 import {
     assertSafeOutboundUrl,
-    authorizeSourceUpdate,
-    isAuthorizedDesktopRequest,
+    isPrivateNetworkAllowedByDeployment,
     isPublicIpAddress,
     resolveAiCredential,
 } from '../app/lib/server-security.mjs';
-
-function requestWithCookie(value = '') {
-    return {
-        headers: new Headers(value ? { cookie: `author-desktop-capability=${encodeURIComponent(value)}` } : {}),
-    };
-}
 
 test('private and loopback IP addresses are rejected by default', async () => {
     for (const address of ['127.0.0.1', '10.0.0.1', '192.168.1.10', '169.254.169.254', '::1']) {
@@ -25,61 +18,27 @@ test('private and loopback IP addresses are rejected by default', async () => {
     );
 });
 
-test('private addresses require an explicit trusted-channel policy', async () => {
+test('private addresses require an explicit trusted deployment or caller policy', async () => {
     const parsed = await assertSafeOutboundUrl('http://127.0.0.1:8080/api', {
         allowPrivateNetwork: true,
     });
     assert.equal(parsed.hostname, '127.0.0.1');
-});
-
-test('desktop capability cookie must match the per-launch secret', () => {
-    const previous = process.env.AUTHOR_DESKTOP_CAPABILITY;
-    process.env.AUTHOR_DESKTOP_CAPABILITY = 'test-capability-value-1234567890';
+    const previous = process.env.AUTHOR_ALLOW_PRIVATE_NETWORK;
     try {
-        assert.equal(isAuthorizedDesktopRequest(requestWithCookie()), false);
-        assert.equal(isAuthorizedDesktopRequest(requestWithCookie('wrong')), false);
-        assert.equal(
-            isAuthorizedDesktopRequest(requestWithCookie('test-capability-value-1234567890')),
-            true,
-        );
+        delete process.env.AUTHOR_ALLOW_PRIVATE_NETWORK;
+        assert.equal(isPrivateNetworkAllowedByDeployment(), false);
+        process.env.AUTHOR_ALLOW_PRIVATE_NETWORK = '1';
+        assert.equal(isPrivateNetworkAllowedByDeployment(), true);
+        const parsedPrivate = await assertSafeOutboundUrl('http://192.168.1.10:11434/v1', { allowPrivateNetwork: true });
+        assert.equal(parsedPrivate.hostname, '192.168.1.10');
     } finally {
-        if (previous === undefined) delete process.env.AUTHOR_DESKTOP_CAPABILITY;
-        else process.env.AUTHOR_DESKTOP_CAPABILITY = previous;
-    }
-});
-
-test('source update is disabled without a server token and rejects invalid tokens', () => {
-    const previous = process.env.AUTHOR_UPDATE_TOKEN;
-    try {
-        delete process.env.AUTHOR_UPDATE_TOKEN;
-        assert.deepEqual(authorizeSourceUpdate({ headers: new Headers() }), {
-            ok: false,
-            status: 403,
-            code: 'SOURCE_UPDATE_DISABLED',
-        });
-
-        const configuredToken = 'x'.repeat(40);
-        process.env.AUTHOR_UPDATE_TOKEN = configuredToken;
-        assert.equal(authorizeSourceUpdate({ headers: new Headers() }).status, 401);
-        assert.equal(
-            authorizeSourceUpdate({ headers: new Headers({ 'x-author-update-token': 'wrong' }) }).status,
-            403,
-        );
-        assert.deepEqual(
-            authorizeSourceUpdate({
-                headers: new Headers({ authorization: `Bearer ${configuredToken}` }),
-            }),
-            { ok: true },
-        );
-    } finally {
-        if (previous === undefined) delete process.env.AUTHOR_UPDATE_TOKEN;
-        else process.env.AUTHOR_UPDATE_TOKEN = previous;
+        if (previous === undefined) delete process.env.AUTHOR_ALLOW_PRIVATE_NETWORK;
+        else process.env.AUTHOR_ALLOW_PRIVATE_NETWORK = previous;
     }
 });
 
 test('client-owned keys may use their client-selected endpoint', () => {
     const result = resolveAiCredential({
-        request: requestWithCookie(),
         clientApiKey: 'client-key',
         clientBaseUrl: 'https://client.example/v1/',
         envApiKey: 'server-key',
@@ -91,44 +50,38 @@ test('client-owned keys may use their client-selected endpoint', () => {
     });
 });
 
-test('server-owned keys require desktop authorization and a fixed endpoint', () => {
-    const previous = process.env.AUTHOR_DESKTOP_CAPABILITY;
-    const capability = 'test-capability-value-1234567890';
-    process.env.AUTHOR_DESKTOP_CAPABILITY = capability;
-    try {
-        const base = {
-            clientApiKey: '',
-            envApiKey: 'server-key',
-            envBaseUrl: 'https://server.example/v1',
-        };
-        assert.throws(
-            () => resolveAiCredential({
-                ...base,
-                request: requestWithCookie(),
-                clientBaseUrl: 'https://server.example/v1',
-            }),
-            error => error?.code === 'SERVER_CREDENTIAL_BLOCKED',
-        );
-        assert.throws(
-            () => resolveAiCredential({
-                ...base,
-                request: requestWithCookie(capability),
-                clientBaseUrl: 'https://attacker.example/v1',
-            }),
-            error => error?.code === 'SERVER_CREDENTIAL_BLOCKED',
-        );
-        assert.deepEqual(resolveAiCredential({
-            ...base,
-            request: requestWithCookie(capability),
-            clientBaseUrl: 'https://server.example/v1/',
-        }), {
-            apiKey: 'server-key',
-            baseUrl: 'https://server.example/v1',
-        });
-    } finally {
-        if (previous === undefined) delete process.env.AUTHOR_DESKTOP_CAPABILITY;
-        else process.env.AUTHOR_DESKTOP_CAPABILITY = previous;
-    }
+test('self-hosted server keys work only with the fixed server endpoint', () => {
+    const base = {
+        clientApiKey: '',
+        envApiKey: 'server-key',
+        envBaseUrl: 'https://server.example/v1/',
+    };
+    const expected = { apiKey: 'server-key', baseUrl: 'https://server.example/v1' };
+    // 自用网页版：浏览器未提供密钥时可直接使用服务端 .env 配置。
+    assert.deepEqual(resolveAiCredential({ ...base, clientBaseUrl: '' }), expected);
+    assert.deepEqual(resolveAiCredential({ ...base, clientBaseUrl: 'https://server.example/v1' }), expected);
+    // 服务端密钥绝不能随浏览器传入的地址发往其他上游。
+    assert.throws(
+        () => resolveAiCredential({ ...base, clientBaseUrl: 'https://attacker.example/v1' }),
+        error => error?.code === 'SERVER_CREDENTIAL_BLOCKED',
+    );
+    // 没配置固定地址时，服务端密钥即使请求来自本机也拒绝使用。
+    assert.throws(
+        () => resolveAiCredential({ ...base, envBaseUrl: '', clientBaseUrl: 'https://server.example/v1' }),
+        error => error?.code === 'SERVER_CREDENTIAL_BLOCKED',
+    );
+});
+
+test('client key still overrides a configured server key and may select its own endpoint', () => {
+    assert.deepEqual(resolveAiCredential({
+        clientApiKey: 'client-key',
+        clientBaseUrl: 'https://client.example/v1/',
+        envApiKey: 'server-key',
+        envBaseUrl: 'https://server.example/v1',
+    }), { apiKey: 'client-key', baseUrl: 'https://client.example/v1' });
+    assert.deepEqual(resolveAiCredential({
+        clientApiKey: '', envApiKey: '', envBaseUrl: 'https://server.example/v1', clientBaseUrl: 'https://client.example/v1',
+    }), { apiKey: '', baseUrl: 'https://client.example/v1' });
 });
 
 test('代理 fake-ip 假地址（198.18.0.0/15）单独识别，仍不算公网', async () => {

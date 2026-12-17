@@ -91,7 +91,7 @@ export default function WorkRecoveryPanel({ workId }) {
         setError('');
         try {
             await restoreRecoveryOption(workId, option);
-            // 刷新前等本地保存写完，否则桌面版的离开保护会拦下刷新。
+            // 刷新前等本地保存写完，避免待写入内容因页面卸载而丢失。
             await waitForLocalSaves();
             window.location.reload();
         } catch (e) {

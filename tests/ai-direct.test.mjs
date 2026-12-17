@@ -21,7 +21,6 @@ async function fixture(t, timeout = 120000) {
         export const createGenerationLifecycle = signal => create(signal, ${timeout});
         export const resolveAiWaitMs = minutes => minutes == null ? ${timeout} : Number(minutes);
         export const apiPath = value => value;
-        export const IS_OFFICIAL_WEB = true;
         export const rotateKey = value => value;
         export const applyContentSafety = value => value;
         // fixture ${id}

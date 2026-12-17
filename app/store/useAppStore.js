@@ -141,9 +141,6 @@ const store = create((set, get) => ({
     showSettings: false,
     setShowSettings: (show, tab) => set({ showSettings: (show === true ? (tab || 'settings') : show) || false }),
 
-    showLoginModal: false,
-    setShowLoginModal: (show) => set({ showLoginModal: !!show }),
-
     showSyncMethodModal: false,
     setShowSyncMethodModal: (show) => set({ showSyncMethodModal: !!show }),
 
@@ -152,10 +149,6 @@ const store = create((set, get) => ({
 
     showLanSyncModal: false,
     setShowLanSyncModal: (show) => set({ showLanSyncModal: !!show }),
-
-    showAccountModal: false,
-    accountModalSwitcher: false,
-    setShowAccountModal: (show, switcher = false) => set({ showAccountModal: !!show, accountModalSwitcher: !!switcher }),
 
     showBookInfo: false,
     setShowBookInfo: (show) => set({ showBookInfo: !!show }),

@@ -4,9 +4,7 @@ import { timingSafeEqual } from 'node:crypto';
 export const MiB = 1024 * 1024;
 export const MAX_FILE_BYTES = 50 * MiB;
 export const MAX_UPLOAD_BYTES = 52 * MiB;
-const HANDSHAKE_PATH = '/api/desktop-handshake';
 const policies = [
-    { prefix: HANDSHAKE_PATH, limit: 30, maxBytes: 0, concurrency: 4 },
     { prefix: '/api/parse-file', limit: 10, maxBytes: MAX_UPLOAD_BYTES, concurrency: 1 },
     { prefix: '/api/storage', limit: 600, maxBytes: 5 * MiB, concurrency: 16 },
     { prefix: '/api/sync/lan', limit: 30, maxBytes: 12 * MiB, concurrency: 4 },
@@ -15,8 +13,6 @@ const policies = [
     { prefix: '/api/tts', limit: 60, maxBytes: 12 * MiB, concurrency: 4 },
     { prefix: '/api/embed', limit: 120, maxBytes: 12 * MiB, concurrency: 8 },
     { prefix: '/api/tools/search', limit: 60, maxBytes: 2 * MiB, concurrency: 4 },
-    { prefix: '/api/update-source-stream', limit: 3, maxBytes: 1024, concurrency: 1 },
-    { prefix: '/api/update-source', limit: 3, maxBytes: 1024, concurrency: 1 },
 ];
 const defaultPolicy = { prefix: '/api/other', limit: 120, maxBytes: 2 * MiB, concurrency: 8 };
 const bodyCache = new WeakMap();
@@ -35,28 +31,15 @@ export function resourceErrorResponse(error) {
     });
 }
 
-function equalSecret(actual, expected) {
-    const a = Buffer.from(actual || ''), b = Buffer.from(expected || '');
-    return b.length > 0 && a.length === b.length && timingSafeEqual(a, b);
-}
-
-export function desktopRequestAllowed(request, env = process.env) {
-    const expected = env.AUTHOR_DESKTOP_CAPABILITY || '';
-    if (!expected) return true;
-    const cookie = (request.headers.get('cookie') || '').split(';')
-        .map(part => part.trim()).find(part => part.startsWith('author-desktop-capability='));
-    return equalSecret(cookie?.slice('author-desktop-capability='.length), expected);
-}
-
 export function requestClientId(request, env = process.env) {
     // Arbitrary forwarding headers are never client identity. Self-hosted
     // ingress overwrites both dedicated headers and shares a private token.
     let ip = '';
     const token = env.AUTHOR_PROXY_TOKEN || '';
-    if (token.length >= 32 && equalSecret(request.headers.get('x-author-proxy-token'), token)) {
+    const presented = Buffer.from(request.headers.get('x-author-proxy-token') || '', 'utf8');
+    const expected = Buffer.from(token, 'utf8');
+    if (token.length >= 32 && presented.length === expected.length && timingSafeEqual(presented, expected)) {
         ip = request.headers.get('x-author-client-ip') || '';
-    } else if (env.VERCEL === '1') {
-        ip = request.headers.get('x-vercel-forwarded-for') || '';
     }
     ip = ip.trim();
     if (ip.length > 45 || !isIP(ip)) return 'shared-unverified';
@@ -77,9 +60,6 @@ export function acquireApiResources(request, pathname, {
     state = sharedState, env = process.env, now = Date.now(), maxBuckets = 5000,
     maxConcurrent = 24, maxReservedBytes = 96 * MiB,
 } = {}) {
-    if (pathname !== HANDSHAKE_PATH && !desktopRequestAllowed(request, env)) {
-        throw new ApiResourceError('DESKTOP_CAPABILITY_REQUIRED', 401, 'Desktop capability required');
-    }
     const policy = policyFor(pathname);
     const clientKey = `${policy.prefix}:${requestClientId(request, env)}`;
     const globalKey = `global:${policy.prefix}`;

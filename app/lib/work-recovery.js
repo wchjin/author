@@ -2,7 +2,7 @@
 // 用户只需要点“恢复”。恢复前，读不出的原记录会另存一份在本机，不会删掉任何东西。
 
 import { get, set } from 'idb-keyval';
-import { getSnapshots, getSnapshotChapters, restoreSnapshot } from './snapshots';
+import { getSnapshots, restoreSnapshot } from './snapshots';
 import { saveChapters } from './storage';
 
 const MAX_SNAPSHOT_OPTIONS = 5;
@@ -27,21 +27,6 @@ function summarize(chapters) {
     return { chapterCount: countChapters(chapters), totalWords: words, lastEditedAt: latest || null };
 }
 
-// 云端不记章节顺序：按已知的顺序排，不在其中的放在最后（保持原来的先后）。
-function orderLike(chapters, order) {
-    if (!order.length) return chapters;
-    const position = new Map(order.map((id, index) => [id, index]));
-    return chapters
-        .map((chapter, index) => ({ chapter, index, pos: position.get(chapter?.id) }))
-        .sort((a, b) => {
-            if (a.pos != null && b.pos != null) return a.pos - b.pos;
-            if (a.pos != null) return -1;
-            if (b.pos != null) return 1;
-            return a.index - b.index;
-        })
-        .map(entry => entry.chapter);
-}
-
 async function attempt(read) {
     try { return await read(); } catch (error) {
         console.warn('[recovery] source unavailable:', error?.message);
@@ -49,17 +34,9 @@ async function attempt(read) {
     }
 }
 
-async function cloudSync() {
-    const auth = await import('./custom-auth');
-    if (!auth.isCustomServerConfigured?.() || !auth.isCustomSignedIn?.()) return null;
-    return import('./custom-server-sync');
-}
-
-const SOURCE_PRIORITY = { cloud: 0, webdav: 1, snapshot: 2 };
-
 /**
  * 找出这部作品所有可恢复的版本，最新的在最前面。
- * 每个版本：{ source: 'cloud'|'webdav'|'snapshot', time, chapterCount, totalWords, ... }
+ * 每个版本：{ source: 'webdav'|'snapshot', time, chapterCount, totalWords, ... }
  */
 export async function findRecoveryOptions(workId) {
     const key = chaptersKey(workId);
@@ -79,17 +56,6 @@ export async function findRecoveryOptions(workId) {
         });
     }
 
-    const sync = await attempt(cloudSync);
-    if (sync) {
-        const cloud = await attempt(() => sync.fetchKeyFromCloud(key));
-        if (countChapters(cloud?.value) > 0) {
-            const reference = snapshots[0] ? await attempt(() => getSnapshotChapters(snapshots[0].id)) : null;
-            const chapters = orderLike(cloud.value, (reference || []).map(ch => ch?.id).filter(Boolean));
-            const summary = summarize(chapters);
-            options.push({ source: 'cloud', cloud, chapters, time: summary.lastEditedAt, ...summary });
-        }
-    }
-
     const webdav = await attempt(async () => (await import('./portable-sync')).fetchKeyFromWebDav(key));
     if (countChapters(webdav?.value) > 0) {
         const summary = summarize(webdav.value);
@@ -104,7 +70,7 @@ export async function findRecoveryOptions(workId) {
     return options.sort((a, b) => {
         if ((a.time != null) !== (b.time != null)) return a.time != null ? -1 : 1;
         if (a.time !== b.time) return (b.time || 0) - (a.time || 0);
-        return SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source];
+        return (a.source === 'webdav' ? 0 : 1) - (b.source === 'webdav' ? 0 : 1);
     });
 }
 
@@ -118,11 +84,6 @@ export async function restoreRecoveryOption(workId, option) {
     const raw = await attempt(() => get(key));
     if (raw !== undefined && raw !== null) {
         await set(`author-unreadable-backup:${key}:${Date.now()}`, raw);
-    }
-    if (option.source === 'cloud') {
-        const sync = await cloudSync();
-        if (!sync) throw new Error('Cloud sync is not signed in');
-        return sync.applyCloudKeySnapshot(option.cloud, option.chapters);
     }
     return saveChapters(option.chapters, workId, { overwriteDamaged: true });
 }

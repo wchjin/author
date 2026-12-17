@@ -293,9 +293,6 @@ export default function PortableSyncSettings({ mode = 'all' }) {
 
     const canUseWebDav = form.webdav.endpoint && form.webdav.username && (password || hasPassword);
     const isBusy = (key) => busy === key;
-    // 桌面端的分享码离开这台电脑就用不了（不带地址），只给完整链接。
-    const isElectron = typeof window !== 'undefined' && window.electronAPI?.isElectron;
-
     return (
         <>
             {mode !== 'lan' && (
@@ -415,7 +412,7 @@ export default function PortableSyncSettings({ mode = 'all' }) {
                 </div>
 
                 <p style={{ margin: '0 0 12px', fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                    {text('同一 Wi-Fi 下临时分享作品、章节和设定。分享链接只在本机应用运行期间有效。', 'Temporarily share works, chapters, and settings on the same Wi-Fi. The link only works while this desktop app is running.', 'Временно делитесь произведениями, главами и настройками в одной Wi-Fi сети. Ссылка работает только пока запущено это настольное приложение.')}
+                    {text('同一 Wi-Fi 下临时分享作品、章节和设定。分享链接只在网页服务持续运行期间有效。', 'Temporarily share works, chapters, and settings on the same Wi-Fi. Shared links only work while the web server is running.', 'Временно делитесь произведениями, главами и настройками в одной Wi-Fi сети. Ссылки работают, пока запущен веб-сервер.')}
                 </p>
 
                 <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', marginBottom: 10 }}>
@@ -447,27 +444,18 @@ export default function PortableSyncSettings({ mode = 'all' }) {
                             </div>
                         ))}
                         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                            {!isElectron && <>{text('分享码', 'Share Code', 'Код доступа')}：{lanShare.token} · </>}{text(`${lanShare.entryCount} 项`, `${lanShare.entryCount} items`, `${lanShare.entryCount} элементов`)} · {text('到期', 'Expires', 'Истекает')} {formatTime(lanShare.expiresAt)}
+                            {text('分享码', 'Share Code', 'Код доступа')}：{lanShare.token} · {text(`${lanShare.entryCount} 项`, `${lanShare.entryCount} items`, `${lanShare.entryCount} элементов`)} · {text('到期', 'Expires', 'Истекает')} {formatTime(lanShare.expiresAt)}
                         </div>
-                        {isElectron && (
-                            <div style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                                {text('手机打不开？确认两台设备连的是同一个 Wi-Fi，并在 Windows 防火墙里允许 Author 使用"专用网络"。', 'Phone can\'t open it? Make sure both devices are on the same Wi-Fi and Windows Firewall allows Author on private networks.', 'Телефон не открывает ссылку? Убедитесь, что оба устройства в одной Wi-Fi сети, а брандмауэр Windows разрешает Author в частных сетях.')}
-                            </div>
-                        )}
                     </div>
                 )}
 
                 <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end' }}>
                     <div style={{ flex: 1 }}>
-                        <label style={labelStyle}>{isElectron
-                            ? text('导入链接或同步快照', 'Import Link or Sync Snapshot', 'Ссылка или снимок синхронизации')
-                            : text('导入链接、分享码或同步快照', 'Import Link, Share Code, or Sync Snapshot', 'Ссылка, код доступа или снимок синхронизации')}</label>
+                        <label style={labelStyle}>{text('导入链接、分享码或同步快照', 'Import Link, Share Code, or Sync Snapshot', 'Ссылка, код доступа или снимок синхронизации')}</label>
                         <input
                             value={lanSource}
                             onChange={e => setLanSource(e.target.value)}
-                            placeholder={isElectron
-                                ? text('http://192.168.x.x:3001/api/sync/lan?token=... 或粘贴手机复制的快照', 'http://192.168.x.x:3001/api/sync/lan?token=... or paste a snapshot copied from your phone', 'http://192.168.x.x:3001/api/sync/lan?token=... или вставьте снимок, скопированный с телефона')
-                                : text('http://192.168.x.x:3000/api/sync/lan?token=... 或粘贴手机复制的快照', 'http://192.168.x.x:3000/api/sync/lan?token=... or paste a snapshot copied from your phone', 'http://192.168.x.x:3000/api/sync/lan?token=... или вставьте снимок, скопированный с телефона')}
+                            placeholder={text('http://192.168.x.x:3000/api/sync/lan?token=... 或粘贴同步快照', 'http://192.168.x.x:3000/api/sync/lan?token=... or paste a sync snapshot', 'http://192.168.x.x:3000/api/sync/lan?token=... или вставьте снимок синхронизации')}
                             style={inputStyle}
                         />
                     </div>

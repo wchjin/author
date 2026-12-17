@@ -8,9 +8,9 @@ let instance = 0;
 
 const chapter = (id, content, updatedAt) => ({ id, title: `Chapter ${id}`, content, wordCount: content.length, updatedAt });
 
-async function fixture(t, { signedIn = true, cloud = null, webdav = null, snapshots = [] } = {}) {
+async function fixture(t, { webdav = null, snapshots = [] } = {}) {
     const calls = [];
-    const env = { signedIn, cloud, webdav, snapshots, idb: new Map([['author-chapters-w', 'not a list']]), calls };
+    const env = { webdav, snapshots, idb: new Map([['author-chapters-w', 'not a list']]), calls };
     const id = ++instance;
     globalThis[`__recoveryEnv${id}`] = env;
     const mock = body => `data:text/javascript,${encodeURIComponent(`const env = globalThis.__recoveryEnv${id};\n${body}`)}`;
@@ -24,14 +24,11 @@ async function fixture(t, { signedIn = true, cloud = null, webdav = null, snapsh
             export const restoreSnapshot = async (id, options) => { env.calls.push(['restoreSnapshot', id, options]); return true; };`),
         './storage': mock(`
             export const saveChapters = async (chapters, workId, options) => { env.calls.push(['saveChapters', chapters, workId, options]); };`),
-        './custom-auth': mock(`
-            export const isCustomServerConfigured = () => true;
-            export const isCustomSignedIn = () => env.signedIn;`),
-        './custom-server-sync': mock(`
-            export const fetchKeyFromCloud = async key => env.cloud;
-            export const applyCloudKeySnapshot = async (snapshot, value) => { env.calls.push(['applyCloud', snapshot, value]); return true; };`),
         './portable-sync': mock(`
-            export const fetchKeyFromWebDav = async key => env.webdav;`),
+            export const fetchKeyFromWebDav = async key => {
+                if (env.webdavUnavailable) throw new Error('Synthetic offline WebDAV');
+                return env.webdav;
+            };`),
     };
     const instanceUrl = `${moduleUrl.href}?test=${id}`;
     const hooks = registerHooks({
@@ -51,20 +48,18 @@ const snapshot = (id, timestamp, chapters) => ({
     chapters,
 });
 
-test('the newest version is offered first, and cloud chapters keep the order known on this computer', async t => {
+test('a newer WebDAV version is offered before an older snapshot and restores through guarded chapter save', async t => {
     const saved = snapshot('s1', Date.parse('2026-11-19T05:00:00Z'), [chapter('c1', 'one', '2026-11-19T04:00:00Z'), chapter('c2', 'two', '2026-11-19T04:30:00Z')]);
     const f = await fixture(t, {
         snapshots: [saved],
-        cloud: {
-            key: 'author-chapters-w', items: [],
-            // 云端按修改先后给出，不是章节顺序。
-            value: [chapter('c2', 'two, edited on the phone', '2026-11-19T06:00:00Z'), chapter('c1', 'one', '2026-11-19T04:00:00Z')],
+        webdav: {
+            value: [chapter('c2', 'two, edited on another device', '2026-11-19T06:00:00Z'), chapter('c1', 'one', '2026-11-19T04:00:00Z')],
+            updatedAt: '2026-11-19T06:00:00Z',
         },
-        webdav: { value: 'broken', updatedAt: '2026-11-19T07:00:00Z' },
     });
     const options = await f.api.findRecoveryOptions('w');
-    assert.deepEqual(options.map(o => o.source), ['cloud', 'snapshot']);
-    assert.deepEqual(options[0].chapters.map(c => c.id), ['c1', 'c2']);
+    assert.deepEqual(options.map(o => o.source), ['webdav', 'snapshot']);
+    assert.deepEqual(options[0].chapters.map(c => c.id), ['c2', 'c1']);
     assert.equal(options[0].chapterCount, 2);
     assert.equal(options[0].time, Date.parse('2026-11-19T06:00:00Z'));
 
@@ -72,13 +67,13 @@ test('the newest version is offered first, and cloud chapters keep the order kno
     const backup = f.calls.find(call => call[0] === 'idb.set');
     assert.match(backup[1], /^author-unreadable-backup:author-chapters-w:\d+$/);
     assert.equal(f.env.idb.get(backup[1]), 'not a list');
-    const applied = f.calls.find(call => call[0] === 'applyCloud');
-    assert.deepEqual(applied[2].map(c => c.id), ['c1', 'c2']);
+    const applied = f.calls.find(call => call[0] === 'saveChapters');
+    assert.deepEqual(applied[1].map(c => c.id), ['c2', 'c1']);
+    assert.deepEqual(applied.slice(2), ['w', { overwriteDamaged: true }]);
 });
 
-test('without sync, the computer’s own snapshots are the options, newest first', async t => {
+test('without a WebDAV copy, the computer’s own snapshots are the options, newest first', async t => {
     const f = await fixture(t, {
-        signedIn: false,
         snapshots: [
             snapshot('older', 1000, [chapter('c1', 'a', null)]),
             snapshot('newer', 2000, [chapter('c1', 'b', null)]),
@@ -93,7 +88,7 @@ test('without sync, the computer’s own snapshots are the options, newest first
 });
 
 test('a WebDAV copy is restored through the guarded chapter save', async t => {
-    const f = await fixture(t, { signedIn: false, webdav: { value: [chapter('c1', 'from dav', '2026-11-19T08:00:00Z')], updatedAt: '2026-11-19T08:00:00Z' } });
+    const f = await fixture(t, { webdav: { value: [chapter('c1', 'from dav', '2026-11-19T08:00:00Z')], updatedAt: '2026-11-19T08:00:00Z' } });
     const [option] = await f.api.findRecoveryOptions('w');
     assert.equal(option.source, 'webdav');
     await f.api.restoreRecoveryOption('w', option);
@@ -103,7 +98,7 @@ test('a WebDAV copy is restored through the guarded chapter save', async t => {
 
 test('an unreachable source is skipped instead of hiding the others', async t => {
     const f = await fixture(t, { snapshots: [snapshot('s1', 1000, [chapter('c1', 'a', null)])] });
-    f.env.cloud = null;
+    f.env.webdavUnavailable = true;
     const options = await f.api.findRecoveryOptions('w');
     assert.deepEqual(options.map(o => o.source), ['snapshot']);
 });

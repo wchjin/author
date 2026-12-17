@@ -1,1 +1,0 @@
-生成设定不再给同一个人物、伏笔重复建卡 | Settings generation no longer makes duplicate cards for the same character or plot thread

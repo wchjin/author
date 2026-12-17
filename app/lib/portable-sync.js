@@ -5,7 +5,30 @@ import { localizedError, tt } from './runtime-i18n';
 import { localizeApiError } from './api-error-i18n';
 import { apiPath } from './api-base';
 import { waitForLocalSaves } from './local-save-status';
-import { utf8ByteLength, isDamagedItemArray, parseKey } from './custom-sync-core';
+
+function utf8ByteLength(str) {
+    let bytes = 0;
+    for (let i = 0; i < str.length; i++) {
+        const code = str.charCodeAt(i);
+        if (code < 0x80) bytes += 1;
+        else if (code < 0x800) bytes += 2;
+        else if (code >= 0xd800 && code <= 0xdbff && (str.charCodeAt(i + 1) & 0xfc00) === 0xdc00) { bytes += 4; i++; }
+        else bytes += 3;
+    }
+    return bytes;
+}
+
+function isDamagedItemArray(kind, value) {
+    return !!kind && kind !== 'works_index' && value != null && !Array.isArray(value);
+}
+
+function parseKey(key) {
+    if (key === 'author-works-index') return { kind: 'works_index' };
+    if (key.startsWith('author-chapters-')) return { kind: 'chapter' };
+    if (key.startsWith('author-settings-nodes-')) return { kind: 'settings_node' };
+    if (key.startsWith('author-chapter-memory-groups-')) return { kind: 'memory_group' };
+    return null;
+}
 
 // 章节 / 设定 / 记忆组的值已损坏时，既不推到 WebDAV，也不拿来覆盖本机。
 function isDamagedEntry(key, value) {
@@ -124,24 +147,12 @@ function getSecretStorageKey(name) {
 async function setSecret(name, value) {
     if (typeof window === 'undefined') return;
     const normalized = String(value || '');
-    if (window.electronAPI?.secureSet) {
-        if (normalized) await window.electronAPI.secureSet(name, normalized);
-        else await window.electronAPI.secureDelete?.(name);
-        return;
-    }
     if (normalized) localStorage.setItem(getSecretStorageKey(name), normalized);
     else localStorage.removeItem(getSecretStorageKey(name));
 }
 
 async function getSecret(name) {
     if (typeof window === 'undefined') return '';
-    if (window.electronAPI?.secureGet) {
-        try {
-            return await window.electronAPI.secureGet(name) || '';
-        } catch {
-            return '';
-        }
-    }
     return localStorage.getItem(getSecretStorageKey(name)) || '';
 }
 
@@ -710,16 +721,6 @@ async function applyRemoteEntries(entries) {
         persistPendingKeys();
     }
 
-    // 恢复进来的条目带的是原设备的 updatedAt（比云端旧），照原样推会被云端判 stale
-    // 而永远推不上去，接着还会被云端版本盖回来——用户看到的就是"拉取成功但没生效"。
-    // 恢复是用户明确的"以这份为准"，所以让它们以当前时间作为版本推上云端。
-    if (restoredKeys.length > 0) {
-        try {
-            const { markKeysRestored } = await import('./custom-server-sync');
-            markKeysRestored(restoredKeys);
-        } catch {}
-    }
-
     return count;
 }
 
@@ -820,16 +821,6 @@ export async function createLanShare(minutes) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.error) throw new Error(localizeApiError(data, tt) || tt('创建局域网分享失败', 'Failed to create LAN share.', 'Не удалось создать общий доступ по локальной сети.'));
-    // 桌面端内置服务只对本机开放，手机要走主进程开的分享网关，链接以网关为准。
-    if (typeof window !== 'undefined' && window.electronAPI?.openLanShareGateway) {
-        let gateway;
-        try {
-            gateway = await window.electronAPI.openLanShareGateway({ token: data.token, expiresAt: data.expiresAt });
-        } catch {
-            throw localizedError('无法开启局域网分享端口，请检查防火墙或安全软件设置', 'Could not open the LAN share port. Check your firewall or security software.', 'Не удалось открыть порт для общего доступа по LAN. Проверьте брандмауэр или защитное ПО.');
-        }
-        return { ...data, urls: Array.isArray(gateway?.urls) ? gateway.urls : [] };
-    }
     return data;
 }
 
@@ -843,9 +834,8 @@ export async function importLanShare(source) {
     const url = isLink ? raw : apiPath(`/api/sync/lan?token=${encodeURIComponent(raw)}`);
     const res = await fetch(url, { method: 'GET', cache: 'no-store' });
     const snapshot = await res.json().catch(() => null);
-    // 只填分享码时只能在本服务器上找；桌面端的分享在另一台机器上，必须用带地址的完整链接。
     if (!isLink && res.status === 404) {
-        throw localizedError('没找到这个分享码。在电脑版创建的分享，请粘贴完整链接（以 http:// 开头）', 'Share code not found. For shares created in the desktop app, paste the full link (starting with http://).', 'Код доступа не найден. Для общего доступа из настольного приложения вставьте полную ссылку (начинается с http://).');
+        throw localizedError('没找到这个分享码或已过期，请确认分享服务仍在运行。', 'Share code not found or expired. Check that the sharing server is still running.', 'Код доступа не найден или срок его действия истёк. Проверьте, что сервер общего доступа запущен.');
     }
     if (!res.ok || snapshot?.error) throw new Error(localizeApiError(snapshot, tt) || tt('读取局域网同步数据失败', 'Failed to read LAN sync data.', 'Не удалось прочитать данные синхронизации по локальной сети.'));
     return await applySyncSnapshot(snapshot);

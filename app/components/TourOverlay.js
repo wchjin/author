@@ -8,7 +8,7 @@ import { useI18n } from '../lib/useI18n';
 const ONBOARDING_KEY = 'author-onboarding-done';
 
 export default function TourOverlay({ onOpenHelp }) {
-    const { startTour, setStartTour, language, visualTheme, showWelcomeModal, showLoginModal } = useAppStore();
+    const { startTour, setStartTour, language, visualTheme, showWelcomeModal } = useAppStore();
     const { t } = useI18n();
     const [status, setStatus] = useState('hidden'); // hidden, intro, tour
     const [currentStepIndex, setCurrentStepIndex] = useState(0);
@@ -43,20 +43,8 @@ export default function TourOverlay({ onOpenHelp }) {
         },
         {
             targetId: 'tour-sidebar-sync',
-            title: t('tour.stepCloudSyncTitle'),
-            content: t('tour.stepCloudSyncContent'),
-            placement: 'top'
-        },
-        {
-            targetId: 'tour-cloud-sync',
-            title: t('tour.stepAccountTitle'),
-            content: t('tour.stepAccountContent'),
-            placement: 'left'
-        },
-        {
-            targetId: 'tour-github',
-            title: t('tour.step5Title'),
-            content: t('tour.step5Content'),
+            title: t('tour.stepSyncTitle'),
+            content: t('tour.stepSyncContent'),
             placement: 'top'
         }
     ], [t]);
@@ -65,48 +53,17 @@ export default function TourOverlay({ onOpenHelp }) {
         if (typeof window !== 'undefined') {
             const isDone = localStorage.getItem(ONBOARDING_KEY);
             if (!isDone) {
-                if (language && visualTheme && !showWelcomeModal && !showLoginModal) {
+                if (language && visualTheme && !showWelcomeModal) {
                     setStatus(current => current === 'hidden' ? 'intro' : current);
                 }
             }
             setWindowSize({ w: window.innerWidth, h: window.innerHeight });
         }
-    }, [language, visualTheme, showWelcomeModal, showLoginModal]);
+    }, [language, visualTheme, showWelcomeModal]);
 
     const updateRect = useCallback((index) => {
         const step = TOUR_STEPS[index];
         if (!step) return;
-
-        // If targeting tour-github, open the More menu first so the portal renders
-        if (step.targetId === 'tour-github') {
-            const moreBtn = document.getElementById('tour-settings');
-            // Check if the dropdown is already open by looking for tour-github
-            if (!document.getElementById('tour-github') && moreBtn) {
-                moreBtn.click(); // Open the More dropdown
-            }
-            // Wait for portal to render, then find the element
-            setTimeout(() => {
-                const el = document.getElementById('tour-github');
-                if (el) {
-                    const rect = el.getBoundingClientRect();
-                    setTargetRect({ x: rect.x, y: rect.y, width: rect.width, height: rect.height });
-                } else {
-                    const cx = window.innerWidth / 2;
-                    const cy = window.innerHeight / 2;
-                    setTargetRect({ x: cx - 1, y: cy - 1, width: 2, height: 2 });
-                }
-            }, 200);
-            return;
-        }
-
-        // Close More menu if leaving tour-github step
-        const prevStep = TOUR_STEPS[currentStepIndex];
-        if (prevStep?.targetId === 'tour-github') {
-            const moreBtn = document.getElementById('tour-settings');
-            if (moreBtn && document.getElementById('tour-github')) {
-                moreBtn.click(); // Close the More dropdown
-            }
-        }
 
         let el = document.getElementById(step.targetId);
         if (!el && step.targetId === 'tour-editor') {
@@ -136,15 +93,9 @@ export default function TourOverlay({ onOpenHelp }) {
                 }
             }, 300);
         }
-    }, [TOUR_STEPS, currentStepIndex]);
+    }, [TOUR_STEPS]);
 
     const finishTour = () => {
-        // Close the More dropdown if it was opened for the GitHub step
-        const githubEl = document.getElementById('tour-github');
-        if (githubEl) {
-            const moreBtn = document.getElementById('tour-settings');
-            if (moreBtn) moreBtn.click();
-        }
         localStorage.setItem(ONBOARDING_KEY, 'true');
         setStatus('hidden');
     };
@@ -156,11 +107,11 @@ export default function TourOverlay({ onOpenHelp }) {
     }, [updateRect]);
 
     useEffect(() => {
-        if (startTour && !showWelcomeModal && !showLoginModal) {
+        if (startTour && !showWelcomeModal) {
             beginTour();
             setStartTour(false);
         }
-    }, [startTour, beginTour, setStartTour, showWelcomeModal, showLoginModal]);
+    }, [startTour, beginTour, setStartTour, showWelcomeModal]);
 
     // 监听窗口缩放和滚动
     useEffect(() => {
@@ -196,7 +147,7 @@ export default function TourOverlay({ onOpenHelp }) {
         }
     };
 
-    if (status === 'hidden' || showWelcomeModal || showLoginModal) return null;
+    if (status === 'hidden' || showWelcomeModal) return null;
 
     // ================= Intro 弹窗 =================
     if (status === 'intro') {

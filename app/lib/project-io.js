@@ -200,7 +200,7 @@ export async function importProject(file) {
         }
         // v1 的 settingsNodes（旧全局 key），忽略——迁移逻辑会处理
 
-        // 5. 恢复移动端/新版项目存档中的作品扩展数据
+        // 5. 恢复新版项目存档中的作品扩展数据
         if (isV2 && data.perWorkInspirations && typeof data.perWorkInspirations === 'object') {
             for (const [workId, inspirations] of Object.entries(data.perWorkInspirations)) {
                 if (inspirations) {

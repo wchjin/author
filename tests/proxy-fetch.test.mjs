@@ -12,9 +12,7 @@ let instance = 0;
 
 async function fixture(t, { agent = class {}, lookup = async () => [{ address: '93.184.216.34', family: 4 }], env = {} } = {}) {
     for (const [name, value] of Object.entries({
-        AUTHOR_DESKTOP_CAPABILITY: undefined,
         AUTHOR_ALLOW_PRIVATE_NETWORK: undefined,
-        NEXT_PUBLIC_DEPLOYMENT_TARGET: 'official-web',
         ...env,
     })) {
         const previous = process.env[name];
@@ -233,16 +231,14 @@ test('public AI requests lift the 5-minute transport wait while other requests k
     assert.equal(waitsLongerThanFiveMinutes(dispatchers[1].options), false);
 });
 
-test('desktop AI requests lift the 5-minute transport wait, directly and through a proxy', async t => {
-    const { proxyFetch } = await fixture(t, { agent: RecordingAgent, env: { NEXT_PUBLIC_DEPLOYMENT_TARGET: undefined, AUTHOR_DESKTOP_CAPABILITY: 'test-capability-value-1234567890' } });
+test('self-hosted private AI requests can lift the 5-minute transport wait', async t => {
+    const { proxyFetch } = await fixture(t, { agent: RecordingAgent, env: { AUTHOR_ALLOW_PRIVATE_NETWORK: '1' } });
     const dispatchers = [];
     t.mock.method(globalThis, 'fetch', async (_url, options) => { dispatchers.push(options.dispatcher); return new Response('ok'); });
-    await proxyFetch(endpoint, {}, undefined, { longWait: true });
-    await proxyFetch(endpoint, {});
-    await proxyFetch(endpoint, {}, 'http://127.0.0.1:7890', { longWait: true });
+    await proxyFetch('http://192.168.1.10:11434/v1', {}, undefined, { longWait: true });
+    await proxyFetch('http://192.168.1.10:11434/v1', {});
     assert.equal(waitsLongerThanFiveMinutes(dispatchers[0].options), true);
     assert.equal(dispatchers[1], undefined);
-    assert.equal(dispatchers[2]?.constructor?.name, 'ProxyAgent');
 });
 
 test('an explicitly trusted private endpoint still works', async t => {
@@ -254,7 +250,7 @@ test('an explicitly trusted private endpoint still works', async t => {
 });
 
 test('self-hosted operators can opt in to LAN and loopback model endpoints', async t => {
-    const { proxyFetch } = await fixture(t, { env: { NEXT_PUBLIC_DEPLOYMENT_TARGET: undefined, AUTHOR_ALLOW_PRIVATE_NETWORK: '1' } });
+    const { proxyFetch } = await fixture(t, { env: { AUTHOR_ALLOW_PRIVATE_NETWORK: '1' } });
     const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('local model'));
     for (const url of ['http://192.168.1.10:11434/v1', 'http://host.docker.internal:1234/v1', 'http://127.0.0.1:8000/v1']) {
         assert.equal(await (await proxyFetch(url)).text(), 'local model');
@@ -263,7 +259,7 @@ test('self-hosted operators can opt in to LAN and loopback model endpoints', asy
 });
 
 test('self-hosted builds stay public-only without the opt-in and say how to enable it', async t => {
-    const { proxyFetch } = await fixture(t, { env: { NEXT_PUBLIC_DEPLOYMENT_TARGET: undefined } });
+    const { proxyFetch } = await fixture(t);
     const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Must not fetch'); });
     await assert.rejects(proxyFetch('http://192.168.1.10:11434/v1'), error => blocked(error)
         && error.message.includes('AUTHOR_ALLOW_PRIVATE_NETWORK'));
@@ -273,22 +269,13 @@ test('self-hosted builds stay public-only without the opt-in and say how to enab
 });
 
 test('self-hosted operators who opt in can route requests through an HTTP proxy', async t => {
-    const { proxyFetch } = await fixture(t, { env: { NEXT_PUBLIC_DEPLOYMENT_TARGET: undefined, AUTHOR_ALLOW_PRIVATE_NETWORK: '1' } });
+    const { proxyFetch } = await fixture(t, { env: { AUTHOR_ALLOW_PRIVATE_NETWORK: '1' } });
     const fetch = t.mock.method(globalThis, 'fetch', async (url, options) => {
         assert.equal(options.dispatcher?.constructor?.name, 'ProxyAgent');
         return new Response('via proxy');
     });
     assert.equal(await (await proxyFetch(endpoint, {}, 'http://192.168.1.10:7890')).text(), 'via proxy');
     assert.equal(fetch.mock.callCount(), 1);
-});
-
-test('the official web build ignores the private-network opt-in', async t => {
-    const { proxyFetch } = await fixture(t, { env: { AUTHOR_ALLOW_PRIVATE_NETWORK: '1' } });
-    const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Must not fetch'); });
-    await assert.rejects(proxyFetch('http://192.168.1.10:11434/v1'), error => blocked(error)
-        && !error.message.includes('AUTHOR_ALLOW_PRIVATE_NETWORK'));
-    await assert.rejects(proxyFetch(endpoint, {}, 'http://127.0.0.1:8888'), blocked);
-    assert.equal(fetch.mock.callCount(), 0);
 });
 
 test('actual fetch and installed Agent cannot follow a synthetic public hop into loopback', async t => {

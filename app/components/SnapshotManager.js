@@ -82,9 +82,8 @@ export default function SnapshotManager({ onRestored }) {
                 if (!confirm(t('snapshot.confirmReplaceUnreadable'))) return;
                 await restoreSnapshot(snap.id, { replaceUnreadable: true });
             }
-            // Restored conversations can schedule a local autosave. Finish it
-            // before reloading, or Electron's unload guard cancels the refresh
-            // and leaves the editor showing the pre-restore document.
+            // 恢复对话后可能仍排着本地自动保存；刷新前先等写入完成，
+            // 避免页面卸载丢掉待保存内容或继续显示恢复前的文档。
             await waitForLocalSaves();
             alert(t('snapshot.restoreSuccess'));
             if (onRestored) onRestored();

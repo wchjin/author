@@ -5,93 +5,14 @@
 import { persistGet, persistSet, persistDel } from './persistence';
 import { getEmbedding } from './embeddings';
 import { migrateApiConfigToCompatible } from './ai-provider-compat';
-import { containsNonEmptyApiSecrets, mergeApiSecrets, splitApiSecrets } from './api-secret-storage';
 import { localizedError } from './runtime-i18n';
 
 const SETTINGS_KEY = 'author-project-settings';
 const API_CONFIG_STORAGE_KEY = 'author-api-config';
-let volatileAiCredentialBundle = null;
-
-function isElectronCredentialStore() {
-    return typeof window !== 'undefined'
-        && typeof window.electronAPI?.getAiCredentialBundle === 'function'
-        && typeof window.electronAPI?.setAiCredentialBundle === 'function';
-}
-
-function splitApiConfigData(apiConfigData) {
-    const api = splitApiSecrets(apiConfigData?.apiConfig ?? null);
-    const chat = splitApiSecrets(apiConfigData?.chatApiConfig ?? null);
-    return {
-        publicData: {
-            apiConfig: api.publicValue,
-            chatApiConfig: chat.publicValue,
-        },
-        credentialBundle: {
-            version: 1,
-            apiConfig: api.secrets,
-            chatApiConfig: chat.secrets,
-        },
-        hasPlaintextSecrets: containsNonEmptyApiSecrets(api.secrets)
-            || containsNonEmptyApiSecrets(chat.secrets),
-    };
-}
-
-function readElectronCredentialBundle() {
-    if (!isElectronCredentialStore()) return null;
-    try {
-        const result = window.electronAPI.getAiCredentialBundle();
-        if (!result?.success || !result.value) return volatileAiCredentialBundle;
-        const parsed = JSON.parse(result.value);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return volatileAiCredentialBundle;
-        volatileAiCredentialBundle = parsed;
-        return parsed;
-    } catch {
-        return volatileAiCredentialBundle;
-    }
-}
-
-function writeElectronCredentialBundle(bundle) {
-    volatileAiCredentialBundle = bundle;
-    try {
-        const result = window.electronAPI.setAiCredentialBundle(JSON.stringify(bundle));
-        return result?.success === true;
-    } catch {
-        return false;
-    }
-}
-
-function hydrateApiConfigData(apiConfigData) {
-    if (!isElectronCredentialStore()) return apiConfigData;
-    const split = splitApiConfigData(apiConfigData);
-    let credentialBundle = readElectronCredentialBundle();
-
-    if (split.hasPlaintextSecrets) {
-        // Migrate old localStorage secrets only after the OS-encrypted write
-        // succeeds. A secure-storage failure must never silently lose a key.
-        if (!writeElectronCredentialBundle(split.credentialBundle)) return apiConfigData;
-        credentialBundle = split.credentialBundle;
-        localStorage.setItem(API_CONFIG_STORAGE_KEY, JSON.stringify(split.publicData));
-    }
-
-    return {
-        apiConfig: mergeApiSecrets(split.publicData.apiConfig, credentialBundle?.apiConfig),
-        chatApiConfig: mergeApiSecrets(split.publicData.chatApiConfig, credentialBundle?.chatApiConfig),
-    };
-}
 
 function saveLocalApiConfigData(apiConfigData) {
-    if (!isElectronCredentialStore()) {
-        localStorage.setItem(API_CONFIG_STORAGE_KEY, JSON.stringify(apiConfigData));
-        return;
-    }
-
-    const split = splitApiConfigData(apiConfigData);
-    const secured = writeElectronCredentialBundle(split.credentialBundle);
-    // Even if the OS keychain is temporarily unavailable, never create a new
-    // plaintext-at-rest copy. Keep the prior on-disk state unchanged and use
-    // the in-memory bundle for the remainder of this session.
-    if (!secured && split.hasPlaintextSecrets) return;
-    localStorage.setItem(API_CONFIG_STORAGE_KEY, JSON.stringify(split.publicData));
+    // 网页端没有操作系统钥匙串，API 配置只保存在当前浏览器。
+    localStorage.setItem(API_CONFIG_STORAGE_KEY, JSON.stringify(apiConfigData));
 }
 
 function isPlainObject(value) {
@@ -620,15 +541,6 @@ export function getProjectSettings() {
                 settings.chatApiConfig = apiData.chatApiConfig !== undefined ? apiData.chatApiConfig : settings.chatApiConfig;
             } catch { /* ignore */ }
         }
-
-        const hydratedApiData = hydrateApiConfigData({
-            apiConfig: settings.apiConfig,
-            chatApiConfig: settings.chatApiConfig,
-        });
-        settings.apiConfig = hydratedApiData.apiConfig || settings.apiConfig;
-        settings.chatApiConfig = hydratedApiData.chatApiConfig !== undefined
-            ? hydratedApiData.chatApiConfig
-            : settings.chatApiConfig;
 
         // 两类迁移都必须执行；使用 || 会在嵌入配置发生迁移时短路，跳过供应商纠正。
         const migratedEmbeddingConfig = migrateEmbeddingConfig(settings.apiConfig);

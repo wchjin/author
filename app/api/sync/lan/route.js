@@ -2,7 +2,6 @@ import { withApiResources } from '../../../lib/api-resource-guard.js';
 import { NextResponse } from 'next/server';
 import os from 'os';
 import crypto from 'crypto';
-import { isOfficialWebServer } from '../../../lib/server-security.mjs';
 
 export const runtime = 'nodejs';
 
@@ -21,13 +20,6 @@ function withCors(response) {
     response.headers.set('Access-Control-Allow-Headers', 'Content-Type');
     response.headers.set('Cache-Control', 'no-store');
     return response;
-}
-
-function disabledOnOfficialWeb() {
-    return withCors(NextResponse.json(
-        { error: '局域网临时分享仅在桌面端或自部署环境可用', code: 'LAN_SYNC_LOCAL_ONLY' },
-        { status: 403 },
-    ));
 }
 
 function pruneExpiredShares() {
@@ -78,12 +70,10 @@ function validateSnapshot(bundle) {
 }
 
 async function handleOPTIONS() {
-    if (isOfficialWebServer()) return disabledOnOfficialWeb();
     return withCors(new NextResponse(null, { status: 204 }));
 }
 
 async function handlePOST(request) {
-    if (isOfficialWebServer()) return disabledOnOfficialWeb();
     try {
         pruneExpiredShares();
         const payload = await request.json();
@@ -121,7 +111,6 @@ async function handlePOST(request) {
 }
 
 async function handleGET(request) {
-    if (isOfficialWebServer()) return disabledOnOfficialWeb();
     try {
         pruneExpiredShares();
         const { searchParams } = new URL(request.url);

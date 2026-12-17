@@ -7,7 +7,6 @@ import { useI18n, translate, LANGUAGES } from './lib/useI18n';
 import { getDefaultFirstChapterRetitle } from './lib/first-chapter-title';
 import { Menu, Sparkles, PanelLeftOpen, PanelLeftClose } from 'lucide-react';
 import Tooltip from './components/ui/Tooltip';
-import BeianNotice from './components/BeianNotice';
 import LocalSaveIndicator from './components/LocalSaveIndicator';
 import WorkRecoveryPanel from './components/WorkRecoveryPanel';
 import {
@@ -61,14 +60,7 @@ const TourOverlay = dynamic(() => importWithChunkRecovery(() => import('./compon
 const AiSidebar = dynamic(() => importWithChunkRecovery(() => import('./components/AiSidebar')), { ssr: false });
 const SnapshotManager = dynamic(() => importWithChunkRecovery(() => import('./components/SnapshotManager')), { ssr: false });
 const WelcomeModal = dynamic(() => importWithChunkRecovery(() => import('./components/WelcomeModal')), { ssr: false });
-const UpdateBanner = dynamic(() => importWithChunkRecovery(() => import('./components/UpdateBanner')), { ssr: false });
-const AndroidDownloadMenu = dynamic(() => importWithChunkRecovery(() => import('./components/AndroidDownloadMenu')), { ssr: false });
 const BookInfoPanel = dynamic(() => importWithChunkRecovery(() => import('./components/BookInfoPanel')), { ssr: false });
-const CloudSyncIndicator = dynamic(() => importWithChunkRecovery(() => import('./components/CloudSyncIndicator')), { ssr: false });
-const LoginModal = dynamic(() => importWithChunkRecovery(() => import('./components/LoginModal')), { ssr: false });
-const PolicyConsentGate = dynamic(() => importWithChunkRecovery(() => import('./components/PolicyConsentGate')), { ssr: false });
-const OpenSourceSyncNotice = dynamic(() => importWithChunkRecovery(() => import('./components/OpenSourceSyncNotice')), { ssr: false });
-const AccountModal = dynamic(() => importWithChunkRecovery(() => import('./components/AccountModal')), { ssr: false });
 const SyncMethodModal = dynamic(() => importWithChunkRecovery(() => import('./components/SyncMethodModal')), { ssr: false });
 const WebDavSyncModal = dynamic(() => importWithChunkRecovery(() => import('./components/WebDavSyncModal')), { ssr: false });
 const LanSyncModal = dynamic(() => importWithChunkRecovery(() => import('./components/LanSyncModal')), { ssr: false });
@@ -862,9 +854,6 @@ export default function Home() {
 
   return (
     <div ref={layoutRef} className={`app-layout${aiSidebarOpen ? ' ai-open' : ''}${!aiSidebarPushMode ? ' ai-overlay' : ''}${sidebarPushMode && sidebarOpen ? ' sidebar-push-open' : ''}`} style={{ '--sidebar-w': leftWidth + 'px', '--ai-sidebar-w': rightWidth + 'px' }}>
-      {/* ===== 更新提示 ===== */}
-      <UpdateBanner />
-
       {/* ===== 顶栏（Google Docs 风格，全宽，只含 Logo）===== */}
       <header className="top-header-bar">
         <div className="top-header-left">
@@ -874,9 +863,7 @@ export default function Home() {
           </div>
         </div>
         <div className="top-header-right">
-          <AndroidDownloadMenu />
           <LocalSaveIndicator />
-          <CloudSyncIndicator />
         </div>
       </header>
 
@@ -1009,9 +996,6 @@ export default function Home() {
         </div>
       )}
 
-      {/* ===== 备案角标（仅官方部署渲染，开源版不显示） ===== */}
-      <BeianNotice className="beian-global" />
-
       {/* ===== 设定库弹窗 ===== */}
       <SettingsPanel />
       <CategorySettingsModal />
@@ -1023,10 +1007,6 @@ export default function Home() {
 
       {/* ===== 首次引导 ===== */}
       <TourOverlay onOpenHelp={() => setShowHelp(true)} />
-      <LoginModal />
-      <PolicyConsentGate />
-      <OpenSourceSyncNotice />
-      <AccountModal />
       <SyncMethodModal />
       <WebDavSyncModal />
       <LanSyncModal />

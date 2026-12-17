@@ -1,12 +1,10 @@
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { timingSafeEqual } from 'node:crypto';
 
-const OFFICIAL_WEB = process.env.NEXT_PUBLIC_DEPLOYMENT_TARGET === 'official-web';
 const BLOCKED_HOST_SUFFIXES = ['.localhost', '.local', '.internal', '.home.arpa'];
 
 export class OutboundRequestBlockedError extends Error {
-    constructor(message = '官网服务端只允许连接公网 HTTP(S) 地址') {
+    constructor(message = '服务端只允许连接公网 HTTP(S) 地址') {
         super(message);
         this.name = 'OutboundRequestBlockedError';
         this.code = 'OUTBOUND_REQUEST_BLOCKED';
@@ -21,67 +19,21 @@ export class ServerCredentialBlockedError extends Error {
     }
 }
 
-export function isOfficialWebServer() {
-    return OFFICIAL_WEB;
-}
-
-// 可信自部署（如 NAS 上的 Docker）连同机/局域网的本地模型、WebDAV 用。
-// 部署者显式开启才生效；官网构建一律忽略。
+// 可信自部署（如 NAS 上的 Docker）连接本机/局域网的本地模型、WebDAV 时，
+// 由部署者显式设置 AUTHOR_ALLOW_PRIVATE_NETWORK=1 开启。
 export function isPrivateNetworkAllowedByDeployment() {
-    if (OFFICIAL_WEB) return false;
     return /^(1|true)$/i.test(String(process.env.AUTHOR_ALLOW_PRIVATE_NETWORK || '').trim());
 }
 
-const PRIVATE_NETWORK_BLOCKED_MESSAGE = OFFICIAL_WEB
-    ? '服务端默认禁止访问本机或内网地址'
-    : '服务端默认禁止访问本机或内网地址；自部署需连接本地模型时，请设置环境变量 AUTHOR_ALLOW_PRIVATE_NETWORK=1 后重启';
-
-function constantTimeEqual(left, right) {
-    const a = Buffer.from(String(left || ''), 'utf8');
-    const b = Buffer.from(String(right || ''), 'utf8');
-    return a.length === b.length && a.length > 0 && timingSafeEqual(a, b);
-}
-
-function requestCookie(request, name) {
-    const cookieHeader = request?.headers?.get?.('cookie') || '';
-    for (const part of cookieHeader.split(';')) {
-        const separator = part.indexOf('=');
-        if (separator < 0) continue;
-        if (part.slice(0, separator).trim() !== name) continue;
-        try { return decodeURIComponent(part.slice(separator + 1).trim()); } catch { return ''; }
-    }
-    return '';
-}
-
-export function isAuthorizedDesktopRequest(request) {
-    const expected = String(process.env.AUTHOR_DESKTOP_CAPABILITY || '');
-    const actual = requestCookie(request, 'author-desktop-capability');
-    return constantTimeEqual(actual, expected);
-}
-
-export function authorizeSourceUpdate(request) {
-    const expected = String(process.env.AUTHOR_UPDATE_TOKEN || '');
-    if (!expected) {
-        return { ok: false, status: 403, code: 'SOURCE_UPDATE_DISABLED' };
-    }
-
-    const authorization = String(request?.headers?.get?.('authorization') || '');
-    const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
-    const provided = bearer || String(request?.headers?.get?.('x-author-update-token') || '').trim();
-    if (!provided) {
-        return { ok: false, status: 401, code: 'SOURCE_UPDATE_AUTH_REQUIRED' };
-    }
-    if (!constantTimeEqual(provided, expected)) {
-        return { ok: false, status: 403, code: 'SOURCE_UPDATE_AUTH_INVALID' };
-    }
-    return { ok: true };
-}
+const PRIVATE_NETWORK_BLOCKED_MESSAGE = '服务端默认禁止访问本机或内网地址；自部署需连接本地模型时，请设置环境变量 AUTHOR_ALLOW_PRIVATE_NETWORK=1 后重启';
 
 function normalizedEndpoint(value) {
     return String(value || '').trim().replace(/\/+$/, '');
 }
 
-export function resolveAiCredential({ request, clientApiKey, clientBaseUrl, envApiKey, envBaseUrl }) {
+// 自用网页版可直接使用服务端 .env 配置的模型密钥；服务端密钥只能发往
+// 服务端预设的 API 地址，避免被浏览器请求改写到其他主机。
+export function resolveAiCredential({ clientApiKey, clientBaseUrl, envApiKey, envBaseUrl }) {
     const suppliedKey = String(clientApiKey || '').trim();
     const suppliedBaseUrl = normalizedEndpoint(clientBaseUrl);
     const configuredKey = String(envApiKey || '').trim();
@@ -92,9 +44,6 @@ export function resolveAiCredential({ request, clientApiKey, clientBaseUrl, envA
     }
     if (!configuredKey) {
         return { apiKey: '', baseUrl: suppliedBaseUrl || configuredBaseUrl };
-    }
-    if (!isAuthorizedDesktopRequest(request)) {
-        throw new ServerCredentialBlockedError();
     }
     if (!configuredBaseUrl) {
         throw new ServerCredentialBlockedError('服务端密钥缺少固定的服务端 API 地址，已拒绝使用');
@@ -208,9 +157,8 @@ async function lookupPublicAddresses(hostname, family = 0) {
         ? records.filter(record => record.family === family)
         : records;
     if (filtered.length === 0 || filtered.some(record => !isPublicIpAddress(record.address))) {
-        // 官网服务端不会装代理工具，也不能用 AUTHOR_ALLOW_PRIVATE_NETWORK，沿用原提示
-        if (!OFFICIAL_WEB && filtered.some(record => isFakeIpAddress(record.address))) throw fakeIpBlockedError(host);
-        throw new OutboundRequestBlockedError(OFFICIAL_WEB ? undefined : PRIVATE_NETWORK_BLOCKED_MESSAGE);
+        if (filtered.some(record => isFakeIpAddress(record.address))) throw fakeIpBlockedError(host);
+        throw new OutboundRequestBlockedError(PRIVATE_NETWORK_BLOCKED_MESSAGE);
     }
     return filtered;
 }
@@ -242,12 +190,6 @@ export function secureDnsLookup(hostname, options, callback) {
             callback(null, records[0].address, records[0].family);
         })
         .catch(error => callback(error));
-}
-
-export function rejectOfficialProxy(proxyUrl) {
-    if (OFFICIAL_WEB && String(proxyUrl || '').trim()) {
-        throw new OutboundRequestBlockedError('官网服务端回退不接受自定义代理地址；请使用浏览器直连或桌面端代理');
-    }
 }
 
 export function isOutboundRequestBlocked(error) {

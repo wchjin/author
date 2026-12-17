@@ -1,12 +1,9 @@
 'use client';
 
 // ==================== AI 直连层(直连优先,代发兜底) ====================
-// 官方网页版(显式 official-web 构建目标)默认启用:浏览器直接调用用户配置的 AI 服务商
-// (实测智谱/DeepSeek/Moonshot/硅基流动/OpenAI/Gemini/Anthropic 均放行浏览器跨域),
-// 提示词与 API Key 不经过官方服务器;直连失败(跨域/网络)自动回落到本应用的
-// 服务端代理路由(apiPath 补 basePath 前缀)。
-// 开源/桌面/普通自部署默认仍走自身服务端代理,行为与历史版本完全一致。
-// localStorage 'author-ai-direct' = '1' / '0' 可强制开 / 关(调试与逃生开关)。
+// 默认走自身服务端代理，不向第三方暴露浏览器跨域细节；直连失败(跨域/网络)
+// 自动回落到本应用的代理路由(apiPath 补 basePath 前缀)。
+// localStorage 'author-ai-direct' = '1' / '0' 可按需强制开 / 关。
 //
 // ⚠️ 直连的请求拼装与 SSE 协议转换必须与 app/api/ai/route.js 保持一致(那边是唯一
 // 真相源):上游 OpenAI 流 → 应用简化协议 {thinking}/{text}/{usage}/{grounding}/[DONE]。
@@ -16,7 +13,6 @@ import { createGenerationLifecycle, generationAbortResponse, resolveAiWaitMs } f
 import { streamAiResponse, createOpenAiMapper } from './ai-stream.js';
 import { isInsufficientBalanceError } from './ai-upstream-errors.js';
 import { apiPath } from './api-base';
-import { IS_OFFICIAL_WEB } from './deployment-target';
 import { rotateKey } from './keyRotator';
 import { applyContentSafety } from './content-safety';
 // 模型识别与参数拼装和 app/api/ai/route.js 共用同一份实现
@@ -24,7 +20,7 @@ import { buildDeepSeekWebToolsParams, buildOpenAiCompatibleParams, DEEPSEEK_DEFA
 
 // ===== 开关与资格判断 =====
 
-/** 是否直连优先:官方网页版构建默认开;localStorage 可强制开/关。 */
+/** 是否直连优先:默认关闭;localStorage 可显式开启。 */
 export function preferDirectAi() {
     if (typeof window === 'undefined') return false;
     try {
@@ -32,7 +28,7 @@ export function preferDirectAi() {
         if (flag === '1') return true;
         if (flag === '0') return false;
     } catch { /* ignore */ }
-    return IS_OFFICIAL_WEB;
+    return false;
 }
 
 /** 本次请求能否直连:仅 OpenAI 兼容族、未配自定义代理、未用服务端搜索循环、配置齐全、非已知跨域封锁的服务商。 */
@@ -128,8 +124,8 @@ export async function aiFetch(endpoint, init = {}) {
 }
 
 /**
- * 测试 AI 连接。官方网页版构建中的 DeepSeek 优先从浏览器直连，
- * 与实际对话链路保持一致；桌面版、自定义代理及直连失败时仍走服务端测试路由。
+ * 测试 AI 连接。显式开启浏览器直连时，与实际对话链路保持一致；
+ * 默认、自定义代理及直连失败时仍走服务端测试路由。
  */
 export async function testAiConnection(apiConfig) {
     const normalizedConfig = apiConfig || {};

@@ -1,7 +1,7 @@
 import { withApiResources } from '../../../lib/api-resource-guard.js';
 import { NextResponse } from 'next/server';
 import { proxyFetch } from '../../../lib/proxy-fetch';
-import { isAuthorizedDesktopRequest, isOutboundRequestBlocked, isPrivateNetworkAllowedByDeployment, redactSensitiveText } from '../../../lib/server-security.mjs';
+import { isOutboundRequestBlocked, isPrivateNetworkAllowedByDeployment, redactSensitiveText } from '../../../lib/server-security.mjs';
 
 export const runtime = 'nodejs';
 
@@ -174,10 +174,9 @@ async function proxyWebDav({ action, path, body, config }, options = {}) {
     return { ok: true, status: response.status };
 }
 
-// 失败分类：桌面端与官网走的是 proxyFetch 的两条不同分支（桌面端带
-// AUTHOR_DESKTOP_CAPABILITY 直连，官网要过 DNS / 公网 IP 校验），所以"桌面能同步、
-// 官网不能"必须能从返回里区分出来。每条失败都带稳定 code 与上游状态，
-// 前端按 code 出三语文案并写入诊断日志，不再只剩一句"WebDAV 请求失败"。
+// 失败分类：默认走公网校验分支；显式开启 AUTHOR_ALLOW_PRIVATE_NETWORK 后
+// 允许私网直连。每条失败都带稳定 code 与上游状态，前端按 code 出三语文案
+// 并写入诊断日志，不再只剩一句"WebDAV 请求失败"。
 function upstreamFailure(result) {
     if (result?.status === 401 || result?.status === 403) {
         return { code: 'WEBDAV_AUTH_FAILED', error: 'WebDAV 认证失败，请检查账号和应用密码' };
@@ -208,7 +207,7 @@ async function handlePOST(request) {
         const payload = await request.json();
         action = String(payload?.action || '');
         const result = await proxyWebDav(payload || {}, {
-            allowPrivateNetwork: isAuthorizedDesktopRequest(request) || isPrivateNetworkAllowedByDeployment(),
+            allowPrivateNetwork: isPrivateNetworkAllowedByDeployment(),
         });
         if (!result.ok) {
             const failure = upstreamFailure(result);

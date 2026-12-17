@@ -134,25 +134,14 @@ function voiceStorageKey(language) {
     return VOICE_STORAGE_KEY_PREFIX + (language || 'zh');
 }
 
-function secureStorageKey(provider) {
-    return `tts.${provider}.apiKey`;
-}
-
 async function readLocalSecret(provider) {
     if (typeof window === 'undefined' || provider === 'system') return '';
-    if (window.electronAPI?.secureGet) {
-        return await window.electronAPI.secureGet(secureStorageKey(provider));
-    }
+    // 网页端只在当前标签页的 sessionStorage 中保留 TTS 临时密钥，关闭即清除。
     return sessionStorage.getItem(SESSION_SECRET_PREFIX + provider) || '';
 }
 
 async function writeLocalSecret(provider, value) {
     if (typeof window === 'undefined' || provider === 'system') return;
-    if (window.electronAPI?.secureSet) {
-        if (value) await window.electronAPI.secureSet(secureStorageKey(provider), value);
-        else await window.electronAPI.secureDelete?.(secureStorageKey(provider));
-        return;
-    }
     if (value) sessionStorage.setItem(SESSION_SECRET_PREFIX + provider, value);
     else sessionStorage.removeItem(SESSION_SECRET_PREFIX + provider);
 }
@@ -207,7 +196,7 @@ function getTtsErrorHint(status, provider, text) {
     return text('请根据下方原始错误检查音源配置；错误详情中不会包含 API Key。', 'Use the original error below to check the voice configuration. API keys are excluded from the details.', 'Проверьте настройки по исходной ошибке ниже. API-ключ не включается в сведения.');
 }
 
-export default function DesktopTtsControls({ editor, chapterId }) {
+export default function TtsControls({ editor, chapterId }) {
     const { text, language } = useI18n();
     const rateRef = useRef(1);
     const runRef = useRef({ id: 0, chunks: [], index: 0 });
@@ -788,7 +777,7 @@ export default function DesktopTtsControls({ editor, chapterId }) {
                         <div className="tts-config-body">
                             <div className="tts-privacy-notice">
                                 <ShieldCheck size={15} />
-                                <span>{text('配置与密钥仅保存在当前设备，不进入作品数据和云同步。', 'Configuration and keys stay on this device and never enter project data or cloud sync.', 'Настройки и ключи хранятся только на этом устройстве.')}</span>
+                                <span>{text('配置只保存在当前浏览器，临时密钥仅在当前标签页会话中有效，不进入作品数据或 WebDAV 同步。', 'Configuration stays in this browser and temporary keys live only for the current tab session; neither enters project data or WebDAV sync.', 'Настройки хранятся только в этом браузере, временные ключи действуют лишь в текущей вкладке и не попадают в данные произведения или синхронизацию WebDAV.')}</span>
                             </div>
 
                             {errorMessage && <div className="tts-config-message error">{errorMessage}</div>}

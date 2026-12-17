@@ -46,7 +46,7 @@ import ModelPicker from './ModelPicker';
 import { PanelLeftOpen, PanelLeftClose } from 'lucide-react';
 import { useI18n } from '../lib/useI18n';
 import { getEditorPlaceholder, refreshEditorPlaceholder } from '../lib/editor-placeholder';
-import DesktopTtsControls from './DesktopTtsControls';
+import TtsControls from './TtsControls';
 import { applyRemarkText, getRemarkEditState } from '../lib/remark-actions';
 import { getRemarkNotePlacement } from '../lib/remark-layout';
 import {
@@ -286,7 +286,7 @@ const Editor = forwardRef(function Editor({ content, contentReceipt = null, chap
     // 搜索栏
     const [findBarVisible, setFindBarVisible] = useState(false);
 
-    // 应用内批注编辑框（Electron 不依赖 window.prompt）
+    // 应用内批注编辑框（自定义弹窗，不依赖 window.prompt）
     const [remarkDraft, setRemarkDraft] = useState(null);
 
     // 页边距状态（从 localStorage 读取）
@@ -2827,7 +2827,7 @@ function StatusBar({ editor, pageCount, chapterId }) {
                 <span>{words} {text('字', 'words', 'слов')}</span>
                 <span>{chars} {text('字符', 'chars', 'симв.')}</span>
                 <span style={{ color: 'var(--accent)', fontWeight: 600 }}>{text('共', 'Total', 'Всего')} {pageCount} {text('页', 'pages', 'стр.')}</span>
-                <DesktopTtsControls editor={editor} chapterId={chapterId} />
+                <TtsControls editor={editor} chapterId={chapterId} />
             </div>
             <div className="status-bar-right">
                 <span className="status-bar-shortcut">{text('Ctrl+J AI助手', 'Ctrl+J AI Assistant', 'Ctrl+J ИИ-помощник')}</span>

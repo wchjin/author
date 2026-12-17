@@ -7,8 +7,8 @@
 #    2. docker compose up -d
 #    3. 浏览器访问 http://localhost:3000
 #
-#  更新:
-#    docker compose down && docker compose up -d --build
+#  重建:
+#    docker compose up -d --build
 #
 # ============================================
 

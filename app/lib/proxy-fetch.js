@@ -9,7 +9,6 @@ import {
     isPrivateNetworkAllowedByDeployment,
     OutboundRequestBlockedError,
     redactSensitiveText,
-    rejectOfficialProxy,
     secureDnsLookup,
 } from './server-security.mjs';
 
@@ -83,16 +82,12 @@ async function fetchPublicUrl(url, options, longWait) {
 
 export async function proxyFetch(url, options = {}, proxyUrl, policy = {}) {
     options.signal?.throwIfAborted();
-    // Electron's proxy.js gate authenticates every request with a per-launch
-    // HttpOnly capability before route code can run. Other deployments stay
-    // public-network-only unless a narrowly scoped caller opts in, or a trusted
-    // self-hosted operator sets AUTHOR_ALLOW_PRIVATE_NETWORK (ignored on official web).
+    // 服务端默认只允许连接公网地址；可信自部署可通过 AUTHOR_ALLOW_PRIVATE_NETWORK=1
+    // 显式允许本机/局域网地址，或者由具体调用方在窄范围内开启。
     const allowPrivateNetwork = policy?.allowPrivateNetwork === true
-        || Boolean(process.env.AUTHOR_DESKTOP_CAPABILITY)
         || isPrivateNetworkAllowedByDeployment();
     const longWait = policy?.longWait === true;
     if (!allowPrivateNetwork) {
-        rejectOfficialProxy(proxyUrl);
         if (String(proxyUrl || '').trim()) {
             throw new OutboundRequestBlockedError('服务端默认不允许使用自定义 HTTP 代理；不需要代理请清空代理地址，自部署确实要用时，请设置环境变量 AUTHOR_ALLOW_PRIVATE_NETWORK=1 后重启');
         }

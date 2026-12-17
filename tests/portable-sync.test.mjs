@@ -76,7 +76,6 @@ async function openPage(t, { storage = new Map(), values = new Map() } = {}) {
     const stubs = {
         './persistence': persistenceUrl,
         './diagnostics': 'data:text/javascript,export function recordDiagnosticEvent() {}',
-        './custom-server-sync': 'data:text/javascript,export function markKeysRestored() {}',
     };
     const instanceUrl = `${moduleUrl.href}?page=${id}`;
     // 模块里有运行时的动态 import（persistence 等），钩子要保留到用例结束。
@@ -190,8 +189,7 @@ test('未启用 WebDAV 时启动不做任何事', async t => {
     assert.equal(page.requests.length, 0);
 });
 
-// 局域网导入：只填分享码时只能在本服务器上找。电脑版的分享在另一台机器上，
-// 找不到时要告诉用户改贴完整链接，而不是只说"分享不存在或已过期"。
+// 局域网导入：只填分享码时在当前网页服务上查找；找不到时给出通用的过期/服务提示。
 async function openLanImport(t, respond) {
     const page = await openPage(t);
     const urls = [];
@@ -199,9 +197,9 @@ async function openLanImport(t, respond) {
     return { page, urls };
 }
 
-test('局域网导入只填分享码却找不到时，提示粘贴完整链接', async t => {
+test('局域网导入只填分享码却找不到时，提示分享码可能已过期或服务未运行', async t => {
     const { page, urls } = await openLanImport(t, () => Response.json({ error: 'not found', code: 'SHARE_NOT_FOUND' }, { status: 404 }));
-    await assert.rejects(page.sync.importLanShare('a1'.repeat(16)), /完整链接/);
+    await assert.rejects(page.sync.importLanShare('a1'.repeat(16)), /分享码或已过期/);
     assert.equal(urls.length, 1);
     assert.ok(urls[0].endsWith(`/api/sync/lan?token=${'a1'.repeat(16)}`));
 });
